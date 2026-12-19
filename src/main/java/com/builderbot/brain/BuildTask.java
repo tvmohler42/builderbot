@@ -1,0 +1,251 @@
+package com.builderbot.brain;
+
+import com.builderbot.BotConfig;
+import net.minecraft.core.BlockPos;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BedPart;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+/**
+ * Build a schematic: clear what's in the way, collect materials for the next chunk of
+ * blocks (from chests, mining, crafting, machines), place them bottom-up, repeat.
+ */
+public class BuildTask extends Task {
+    /** One block to place; {@code nbt} restores its settings (belt links, filters...). */
+    public record Placement(BlockPos pos, BlockState state, @org.jetbrains.annotations.Nullable net.minecraft.nbt.CompoundTag nbt) {
+        public Placement(BlockPos pos, BlockState state) { this(pos, state, null); }
+    }
+
+    /** How many inventory stacks of materials to collect before placing (leaves room for tools). */
+    private static final int STACK_BUDGET = 20;
+
+    private final String name;
+    private final List<Placement> order;
+    private final Set<Item> skipped = new HashSet<>();
+
+    private int phase = 0; // 0 = materials, 1 = place
+    private int idx = 0;
+    private int timer = 0;
+    private int placed = 0;
+    private int unreachable = 0;
+    private Item obtaining;
+    private boolean announced;
+
+    private BlockPos breaking;
+    private int breakProgress, breakNeed;
+
+    public BuildTask(String name, List<Placement> placements, BotBrain b) {
+        this.name = name;
+        List<Placement> clears = new ArrayList<>();
+        List<Placement> places = new ArrayList<>();
+        for (Placement p : placements) (p.state().isAir() ? clears : places).add(p);
+        // clear top-down; build bottom-up, solid blocks before things that hang on them (torches, rails...)
+        clears.sort(Comparator.comparingInt((Placement p) -> -p.pos().getY()));
+        places.sort(Comparator.comparingInt((Placement p) -> p.pos().getY())
+                .thenComparingInt(p -> p.state().isCollisionShapeFullBlock(b.level(), p.pos()) ? 0 : 1)
+                .thenComparingInt(p -> p.pos().getX())
+                .thenComparingInt(p -> (p.pos().getX() & 1) == 0 ? p.pos().getZ() : -p.pos().getZ()));
+        this.order = new ArrayList<>(clears);
+        this.order.addAll(places);
+    }
+
+    @Override
+    public boolean announcesOwnResult() { return true; }
+
+    @Override
+    public Status tick(BotBrain b) {
+        return phase == 0 ? materials(b) : place(b);
+    }
+
+    // ------------------------------------------------------------------ materials
+
+    private Status materials(BotBrain b) {
+        Boolean ok = takeChildResult();
+        if (ok != null && !ok && obtaining != null) {
+            skipped.add(obtaining);
+            b.say("Skipping " + BotBrain.name(obtaining) + " blocks: " + b.lastFailure);
+        }
+        obtaining = null;
+
+        Map<Item, Integer> bill = nextBill(b);
+        for (Map.Entry<Item, Integer> e : bill.entrySet()) {
+            if (b.count(e.getKey()) < e.getValue()) {
+                if (!announced) {
+                    announced = true;
+                    b.say("Getting materials: " + bill.entrySet().stream().limit(6)
+                            .map(x -> x.getValue() + " " + BotBrain.name(x.getKey())).collect(Collectors.joining(", "))
+                            + (bill.size() > 6 ? ", ..." : ""));
+                }
+                obtaining = e.getKey();
+                if (!b.push(new ObtainTask(e.getKey(), e.getValue()))) { skipped.add(e.getKey()); obtaining = null; }
+                return Status.RUNNING;
+            }
+        }
+        announced = false;
+        phase = 1;
+        return Status.RUNNING;
+    }
+
+    /** Materials for the next stretch of blocks, capped so it fits in the bot's inventory. */
+    private Map<Item, Integer> nextBill(BotBrain b) {
+        Map<Item, Integer> bill = new LinkedHashMap<>();
+        int stacks = 0;
+        for (int i = idx; i < order.size(); i++) {
+            Placement p = order.get(i);
+            if (p.state().isAir() || isFreeHalf(p.state())) continue;
+            Item it = itemFor(b, p);
+            if (it == Items.AIR || skipped.contains(it) || isDone(b, p)) continue;
+            int prev = bill.getOrDefault(it, 0);
+            int max = new ItemStack(it).getMaxStackSize();
+            int newStacks = stacks - ceilDiv(prev, max) + ceilDiv(prev + 1, max);
+            if (newStacks > STACK_BUDGET) break;
+            stacks = newStacks;
+            bill.put(it, prev + 1);
+        }
+        return bill;
+    }
+
+    private static int ceilDiv(int a, int b) { return (a + b - 1) / b; }
+
+    // ------------------------------------------------------------------ placing
+
+    private Status place(BotBrain b) {
+        // skip everything that's already right
+        int guard = 0;
+        while (idx < order.size() && guard++ < 1024) {
+            Placement p = order.get(idx);
+            if (isDone(b, p) || shouldSkip(b, p)) { idx++; continue; }
+            break;
+        }
+        if (idx >= order.size()) {
+            String extra = skipped.isEmpty() ? "" : " Skipped: " + skipped.stream().map(BotBrain::name).collect(Collectors.joining(", ")) + ".";
+            if (unreachable > 0) extra += " " + unreachable + " spots were out of reach.";
+            b.say("Finished building " + name + " (" + placed + " blocks placed)." + extra);
+            return Status.DONE;
+        }
+        if (guard >= 1024) return Status.RUNNING;
+
+        Placement p = order.get(idx);
+        BlockState cur = b.level().getBlockState(p.pos());
+
+        int a = b.approach(p.pos(), 5.0);
+        if (a == BotBrain.MOVING) return Status.RUNNING;
+        if (a == BotBrain.FAILED) { unreachable++; idx++; return Status.RUNNING; }
+
+        // something in the way? break it first
+        if (!cur.isAir() && !cur.canBeReplaced()) {
+            if (!p.pos().equals(breaking)) {
+                breaking = p.pos();
+                breakProgress = 0;
+                breakNeed = b.mineTicks(cur, p.pos(), b.bestTool(cur));
+                if (breakNeed < 0) { idx++; breaking = null; return Status.RUNNING; }
+                breakNeed = Math.max(2, breakNeed / 3); // clearing is quicker than careful mining
+            }
+            ItemStack tool = b.bestTool(cur);
+            if (!tool.isEmpty()) b.showInHand(tool);
+            if (breakProgress % 4 == 0) b.bot.swing(InteractionHand.MAIN_HAND);
+            b.level().destroyBlockProgress(b.bot.getId(), p.pos(), Math.min(9, breakProgress * 10 / breakNeed));
+            if (++breakProgress >= breakNeed) {
+                b.breakBlock(p.pos(), tool);
+                breaking = null;
+                if (p.state().isAir()) idx++;
+            }
+            return Status.RUNNING;
+        }
+
+        if (p.state().isAir()) { idx++; return Status.RUNNING; }
+
+        if (++timer < BotConfig.PLACE_DELAY.get()) return Status.RUNNING;
+        timer = 0;
+
+        boolean free = isFreeHalf(p.state());
+        Item item = itemFor(b, p);
+        if (!free && b.count(item) < 1) { phase = 0; return Status.RUNNING; } // ran out - restock
+
+        b.moveOutOf(p.pos());
+        b.level().setBlock(p.pos(), p.state(), 3);
+        Blueprints.apply(b.level(), p.pos(), p.state(), p.nbt());
+        if (!free) {
+            b.remove(item, 1);
+            b.showInHand(new ItemStack(item));
+        }
+        SoundType st = p.state().getSoundType();
+        b.level().playSound(null, p.pos(), st.getPlaceSound(), SoundSource.BLOCKS, (st.getVolume() + 1.0F) / 2.0F, st.getPitch() * 0.8F);
+        b.bot.swing(InteractionHand.MAIN_HAND);
+        placed++;
+        idx++;
+        return Status.RUNNING;
+    }
+
+    private boolean isDone(BotBrain b, Placement p) {
+        BlockState cur = b.level().getBlockState(p.pos());
+        if (p.state().isAir()) return cur.isAir() || cur.canBeReplaced() || !BotConfig.CLEAR_BUILD_AREA.get();
+        return cur.getBlock() == p.state().getBlock();
+    }
+
+    private boolean shouldSkip(BotBrain b, Placement p) {
+        BlockState target = p.state();
+        BlockState cur = b.level().getBlockState(p.pos());
+        // never smash chests/machines that are in the way
+        if (!cur.isAir() && !cur.canBeReplaced() && cur.hasBlockEntity()) return true;
+        if (!cur.isAir() && !cur.canBeReplaced() && !BotConfig.CLEAR_BUILD_AREA.get()) return true;
+        if (target.isAir()) return false;
+        if (isFreeHalf(target)) return false;
+        Item it = itemFor(b, p);
+        return it == Items.AIR || skipped.contains(it); // fluids, technical blocks, unobtainable stuff
+    }
+
+    /** The item a block is placed from (falls back to its pick-block item, e.g. belts use a Belt Connector). */
+    private static Item itemFor(BotBrain b, Placement p) {
+        Item it = p.state().getBlock().asItem();
+        if (it != Items.AIR) return it;
+        try {
+            return p.state().getBlock().getCloneItemStack(b.level(), p.pos(), p.state()).getItem();
+        } catch (Exception e) {
+            return Items.AIR;
+        }
+    }
+
+    /**
+     * Placed without using an item: top halves of doors and tall plants, bed heads, water sources
+     * (water is renewable), and belt pieces after the first (one Belt Connector makes a whole belt).
+     */
+    private static boolean isFreeHalf(BlockState st) {
+        if (st.is(net.minecraft.world.level.block.Blocks.WATER)) return true;
+        net.minecraft.resources.ResourceLocation id = net.minecraftforge.registries.ForgeRegistries.BLOCKS.getKey(st.getBlock());
+        if (id != null && id.toString().equals("create:belt")) {
+            for (net.minecraft.world.level.block.state.properties.Property<?> prop : st.getProperties()) {
+                if (prop.getName().equals("part")) return !String.valueOf(st.getValue(prop)).equalsIgnoreCase("start");
+            }
+        }
+        if (st.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)
+                && st.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) == DoubleBlockHalf.UPPER) return true;
+        return st.hasProperty(BlockStateProperties.BED_PART) && st.getValue(BlockStateProperties.BED_PART) == BedPart.HEAD;
+    }
+
+    @Override
+    public void onRemoved(BotBrain b) {
+        if (breaking != null) b.level().destroyBlockProgress(b.bot.getId(), breaking, -1);
+    }
+
+    @Override
+    public String describe() {
+        return "Build " + name + " (" + Math.min(idx, order.size()) + "/" + order.size() + ")";
+    }
+}

@@ -1,0 +1,490 @@
+package com.builderbot.brain;
+
+import com.builderbot.BotConfig;
+import com.builderbot.BuilderBotEntity;
+import com.builderbot.BuilderBotMod;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
+import net.minecraftforge.common.world.ForgeChunkManager;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+public class BotBrain {
+    public static final int MOVING = 0, ARRIVED = 1, FAILED = -1;
+    private static final int MAX_DEPTH = 48;
+
+    /** Not final: when the bot goes through a portal Minecraft makes a new entity, and the brain moves over to it. */
+    public BuilderBotEntity bot;
+    private ResourceKey<Level> ticketDim;
+    private ChunkPos ticketCenter;
+    private final Deque<Task> stack = new ArrayDeque<>();
+    private UUID boss;
+    private WorldScan scan;
+    private BlockPos excludeMin, excludeMax;
+    public String lastFailure = "";
+    /** Burn time left in the bot's built-in furnace. */
+    public int fuelBank;
+    /** While true (machine upkeep), the bot only uses storage, crafting and nearby mining: no long trips. */
+    public boolean localOnly;
+    /** Containers it must not take from right now (e.g. the chests it's filling). */
+    public final java.util.Set<BlockPos> handsOff = new java.util.HashSet<>();
+
+    private String lastMsg = "";
+    private int lastMsgTick;
+
+    private BlockPos apTarget;
+    private int apTicks, apStill;
+    private Vec3 apLast = Vec3.ZERO;
+
+    public BotBrain(BuilderBotEntity bot) {
+        this.bot = bot;
+    }
+
+    public void rebind(BuilderBotEntity newBody) {
+        this.bot = newBody;
+        this.apTarget = null;
+        this.scan = null;
+    }
+
+    public ServerLevel level() { return (ServerLevel) bot.level(); }
+    public SimpleContainer inv() { return bot.getInventory(); }
+    public boolean isBusy() { return !stack.isEmpty(); }
+
+    // ------------------------------------------------------------------ job control
+
+    public void start(Task root, @Nullable ServerPlayer boss) {
+        start(root, boss == null ? null : boss.getUUID());
+    }
+
+    public void start(Task root, @Nullable UUID bossId) {
+        stop();
+        this.boss = bossId;
+        this.localOnly = false;
+        this.handsOff.clear();
+        this.lastFailure = "";
+        this.scan = null;
+        Planner.invalidate();
+        stack.push(root);
+    }
+
+    public void stop() {
+        while (!stack.isEmpty()) stack.pop().onRemoved(this);
+        bot.getNavigation().stop();
+        bot.setNoGravity(false);
+        bot.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+        excludeMin = excludeMax = null;
+        apTarget = null;
+        releaseChunks();
+    }
+
+    // ------------------------------------------------------------------ chunk loading
+
+    /** Keep the 3x3 chunks around the bot loaded while it has a job, so it keeps working when you're far away. */
+    private void updateChunks() {
+        if (!BotConfig.KEEP_CHUNKS_LOADED.get()) return;
+        if (stack.isEmpty()) { releaseChunks(); return; }
+        ChunkPos cp = bot.chunkPosition();
+        ResourceKey<Level> dim = level().dimension();
+        if (dim.equals(ticketDim) && cp.equals(ticketCenter)) return;
+        releaseChunks();
+        forceArea(level(), cp, true);
+        ticketDim = dim;
+        ticketCenter = cp;
+    }
+
+    public void releaseChunks() {
+        if (ticketDim == null) return;
+        ServerLevel l = level().getServer().getLevel(ticketDim);
+        if (l != null) forceArea(l, ticketCenter, false);
+        ticketDim = null;
+        ticketCenter = null;
+    }
+
+    private void forceArea(ServerLevel l, ChunkPos c, boolean add) {
+        for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
+            ForgeChunkManager.forceChunk(l, BuilderBotMod.MODID, bot, c.x + dx, c.z + dz, add, true);
+        }
+    }
+
+    /** Push a child task. Returns false if the plan got too deep (probably a recipe loop). */
+    public boolean push(Task t) {
+        if (stack.size() >= MAX_DEPTH) {
+            lastFailure = "the recipe chain got too long";
+            return false;
+        }
+        stack.push(t);
+        return true;
+    }
+
+    public void tick() {
+        if (bot.tickCount % 10 == 0) pickUpItems(new AABB(bot.blockPosition()).inflate(1.5), null);
+        if (bot.tickCount % 20 == 0) updateChunks();
+        if (bot.isNoGravity() && (stack.isEmpty() || supportedBelow())) bot.setNoGravity(false);
+        if (stack.isEmpty()) {
+            if (bot.tickCount % 100 == 0) autoJobs();
+            return;
+        }
+
+        Task top = stack.peek();
+        Task.Status s;
+        try {
+            s = top.tick(this);
+        } catch (Exception e) {
+            BuilderBotMod.LOG.error("Builder Bot task crashed", e);
+            say("Something went wrong (" + e.getClass().getSimpleName() + ": " + e.getMessage() + "). Stopping.");
+            stop();
+            return;
+        }
+        if (s == Task.Status.RUNNING) return;
+
+        // the top task may have pushed children before finishing; only pop if it's still on top
+        if (stack.peek() == top) stack.pop();
+        else stack.remove(top);
+        top.onRemoved(this);
+
+        Task parent = stack.peek();
+        if (parent != null) {
+            parent.childFinished(s == Task.Status.DONE);
+        } else {
+            bot.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+            bot.setNoGravity(false);
+            excludeMin = excludeMax = null;
+            releaseChunks();
+            if (s == Task.Status.DONE) {
+                if (!top.announcesOwnResult()) say("All done!");
+            } else {
+                say("I couldn't finish: " + lastFailure);
+            }
+        }
+    }
+
+    /** When idle: look after learned machines and empty farms on their timers. */
+    private void autoJobs() {
+        long now = level().getGameTime();
+        int care = bot.getAutoCareMinutes();
+        if (care > 0 && !bot.getMachines().isEmpty() && now - bot.lastAutoCare >= care * 1200L) {
+            bot.lastAutoCare = now;
+            start(new MaintainTask(new java.util.ArrayList<>(bot.getMachines().values()), true, true), bot.getOwner());
+            return;
+        }
+        // you look hungry: bring food (at most every 2 minutes)
+        UUID ownerId = bot.getOwner();
+        ServerPlayer owner = ownerId == null ? null : level().getServer().getPlayerList().getPlayer(ownerId);
+        if (bot.isAutoFood() && owner != null && owner.level() == level() && owner.distanceToSqr(bot) < 64 * 64
+                && owner.getFoodData().getFoodLevel() <= 6 && now - bot.lastAutoFood >= 2400) {
+            bot.lastAutoFood = now;
+            net.minecraft.world.item.Item food = Pantry.pick(this);
+            if (food != null) {
+                start(new FetchTask(food, 16, false), ownerId);
+                say("You look hungry! Bringing you some " + name(food) + ".");
+                return;
+            }
+        }
+        int farm = bot.getAutoFarmMinutes();
+        if (farm > 0 && (!bot.getRanches().isEmpty() || !bot.getCropFarms().isEmpty()) && now - bot.lastAutoFarm >= farm * 1200L) {
+            bot.lastAutoFarm = now;
+            start(new TendTask(), ownerId);
+            return;
+        }
+        int collect = bot.getAutoCollectMinutes();
+        if (collect > 0 && !bot.getFarms().isEmpty() && now - bot.lastAutoCollect >= collect * 1200L) {
+            bot.lastAutoCollect = now;
+            start(new CollectTask(null), bot.getOwner());
+        }
+    }
+
+    public String status() {
+        if (stack.isEmpty()) return "Idle. Inventory: " + inventorySummary();
+        StringBuilder sb = new StringBuilder();
+        Iterator<Task> it = stack.descendingIterator();
+        int depth = 0;
+        while (it.hasNext()) {
+            if (depth > 0) sb.append("\n").append("  ".repeat(depth)).append("-> ");
+            sb.append(it.next().describe());
+            depth++;
+        }
+        return sb.toString();
+    }
+
+    /** Items currently being obtained somewhere up the stack (used to avoid recipe loops). */
+    public Set<Item> itemsBeingObtained() {
+        Set<Item> s = new HashSet<>();
+        for (Task t : stack) {
+            if (t instanceof ObtainTask o) s.add(o.item);
+            else if (t instanceof ExpeditionTask e) s.add(e.item);
+            else if (t instanceof HuntTask h) s.add(h.item);
+        }
+        return s;
+    }
+
+    // ------------------------------------------------------------------ world knowledge
+
+    public WorldScan scan() {
+        if (scan == null) scan = new WorldScan(level(), bot.blockPosition(), excludeMin, excludeMax, Storage.allowed(bot));
+        return scan;
+    }
+
+    public void rescan() { scan = null; }
+
+    public void setBuildArea(BlockPos min, BlockPos max) {
+        excludeMin = min;
+        excludeMax = max;
+        scan = null;
+    }
+
+    // ------------------------------------------------------------------ chat
+
+    public void setBoss(@Nullable UUID id) {
+        this.boss = id;
+    }
+
+    @Nullable
+    public ServerPlayer boss() {
+        return boss == null ? null : level().getServer().getPlayerList().getPlayer(boss);
+    }
+
+    public void say(String msg) {
+        if (msg.equals(lastMsg) && bot.tickCount - lastMsgTick < 200) return;
+        lastMsg = msg;
+        lastMsgTick = bot.tickCount;
+        ServerPlayer p = boss();
+        if (p != null) p.sendSystemMessage(tagged(bot.getName().getString(), msg));
+    }
+
+    /** Say something to the person a delivery is for (and to the boss, if that's someone else). */
+    public void tell(@Nullable ServerPlayer who, String msg) {
+        if (who != null && (boss == null || !who.getUUID().equals(boss))) who.sendSystemMessage(tagged(bot.getName().getString(), msg));
+        say(msg);
+    }
+
+    /** Who to deliver to: a named player if given, otherwise whoever gave the order. */
+    @Nullable
+    public ServerPlayer recipient(@Nullable UUID id) {
+        if (id == null) return boss();
+        return level().getServer().getPlayerList().getPlayer(id);
+    }
+
+    /** "[Name] message", marked (via the invisible insertion tag) so the phone and voice call can pick it up. */
+    public static Component tagged(String botName, String msg) {
+        return Component.literal("[" + botName + "] ").withStyle(s -> s.withColor(ChatFormatting.GOLD).withInsertion("builderbot"))
+                .append(Component.literal(msg).withStyle(ChatFormatting.WHITE));
+    }
+
+    public static String name(Item item) {
+        return new ItemStack(item).getHoverName().getString();
+    }
+
+    // ------------------------------------------------------------------ inventory
+
+    public int count(Item item) {
+        int n = 0;
+        for (int i = 0; i < inv().getContainerSize(); i++) {
+            ItemStack s = inv().getItem(i);
+            if (s.is(item)) n += s.getCount();
+        }
+        return n;
+    }
+
+    /** Removes up to n of an item; returns how many were removed. */
+    public int remove(Item item, int n) {
+        int left = n;
+        for (int i = 0; i < inv().getContainerSize() && left > 0; i++) {
+            ItemStack s = inv().getItem(i);
+            if (s.is(item)) {
+                int take = Math.min(left, s.getCount());
+                s.shrink(take);
+                left -= take;
+                if (s.isEmpty()) inv().setItem(i, ItemStack.EMPTY);
+            }
+        }
+        inv().setChanged();
+        return n - left;
+    }
+
+    /** Adds a stack to the inventory; anything that doesn't fit is dropped at the bot's feet. */
+    public void add(ItemStack stack) {
+        if (stack.isEmpty()) return;
+        ItemStack left = inv().addItem(stack.copy());
+        if (!left.isEmpty()) bot.spawnAtLocation(left);
+    }
+
+    public String inventorySummary() {
+        StringBuilder sb = new StringBuilder();
+        int shown = 0;
+        for (int i = 0; i < inv().getContainerSize(); i++) {
+            ItemStack s = inv().getItem(i);
+            if (s.isEmpty()) continue;
+            if (shown++ > 0) sb.append(", ");
+            if (shown > 8) { sb.append("..."); break; }
+            sb.append(s.getCount()).append(" ").append(s.getHoverName().getString());
+        }
+        return shown == 0 ? "empty" : sb.toString();
+    }
+
+    public void showInHand(ItemStack stack) {
+        ItemStack c = stack.copy();
+        c.setCount(1);
+        if (!ItemStack.isSameItem(bot.getMainHandItem(), c)) bot.setItemSlot(EquipmentSlot.MAINHAND, c);
+    }
+
+    /** Vacuums up dropped items in an area. If {@code skip} is set, items matching it are left alone. */
+    public void pickUpItems(AABB box, @Nullable List<Ingredient> skip) {
+        for (ItemEntity e : level().getEntitiesOfClass(ItemEntity.class, box)) {
+            if (!e.isAlive() || e.hasPickUpDelay()) continue;
+            ItemStack s = e.getItem();
+            if (skip != null && Machines.matchesAny(skip, s)) continue;
+            ItemStack left = inv().addItem(s.copy());
+            if (left.isEmpty()) e.discard();
+            else e.setItem(left);
+        }
+    }
+
+    // ------------------------------------------------------------------ tools & mining
+
+    /** The best tool in the inventory for a block (the actual stack, so it can take damage), or EMPTY. */
+    public ItemStack bestTool(BlockState state) {
+        ItemStack best = ItemStack.EMPTY;
+        float bestScore = 1.0F;
+        for (int i = 0; i < inv().getContainerSize(); i++) {
+            ItemStack s = inv().getItem(i);
+            if (s.isEmpty()) continue;
+            float score = s.getDestroySpeed(state) + (s.isCorrectToolForDrops(state) ? 100 : 0);
+            if (score > bestScore) { bestScore = score; best = s; }
+        }
+        return best;
+    }
+
+    public boolean hasCorrectTool(BlockState state) {
+        ItemStack t = bestTool(state);
+        return !t.isEmpty() && t.isCorrectToolForDrops(state);
+    }
+
+    /** Ticks needed to break a block, or -1 if it is unbreakable. */
+    public int mineTicks(BlockState state, BlockPos pos, ItemStack tool) {
+        float hardness = state.getDestroySpeed(level(), pos);
+        if (hardness < 0) return -1;
+        float speed = tool.isEmpty() ? 1.0F : Math.max(1.0F, tool.getDestroySpeed(state));
+        boolean ok = !state.requiresCorrectToolForDrops() || (!tool.isEmpty() && tool.isCorrectToolForDrops(state));
+        return Math.max(2, (int) Math.ceil(hardness * (ok ? 30.0F : 100.0F) / speed));
+    }
+
+    /** Breaks a block, putting its drops straight into the bot's inventory. */
+    public void breakBlock(BlockPos pos, ItemStack tool) {
+        ServerLevel l = level();
+        BlockState st = l.getBlockState(pos);
+        BlockEntity be = l.getBlockEntity(pos);
+        List<ItemStack> drops = Block.getDrops(st, l, pos, be, bot, tool);
+        l.destroyBlockProgress(bot.getId(), pos, -1);
+        l.destroyBlock(pos, false, bot);
+        for (ItemStack d : drops) add(d);
+        if (!tool.isEmpty() && tool.isDamageableItem() && tool.hurt(1, bot.getRandom(), null)) {
+            tool.shrink(1);
+            inv().setChanged();
+        }
+        bot.swing(InteractionHand.MAIN_HAND);
+    }
+
+    // ------------------------------------------------------------------ movement
+
+    /**
+     * Walk towards a block until within {@code reach}. Returns ARRIVED, MOVING or FAILED.
+     * If walking gets stuck and teleporting is allowed, hops next to the target instead.
+     */
+    public int approach(BlockPos target, double reach) {
+        Vec3 c = Vec3.atCenterOf(target);
+        double r2 = reach * reach;
+        if (bot.position().distanceToSqr(c) <= r2 || bot.getEyePosition().distanceToSqr(c) <= r2) {
+            if (target.equals(apTarget)) {
+                bot.getNavigation().stop();
+                apTarget = null;
+            }
+            bot.getLookControl().setLookAt(c);
+            return ARRIVED;
+        }
+        if (!target.equals(apTarget)) {
+            apTarget = target.immutable();
+            apTicks = 0;
+            apStill = 0;
+            apLast = bot.position();
+            walkTo(target);
+        }
+        apTicks++;
+        if (apTicks % 20 == 0) {
+            if (bot.position().distanceToSqr(apLast) < 0.5) apStill += 20;
+            else apStill = 0;
+            apLast = bot.position();
+            if (bot.getNavigation().isDone()) walkTo(target);
+        }
+        if (apStill >= 60 || apTicks >= 400) {
+            apTarget = null;
+            if (BotConfig.ALLOW_TELEPORT.get() && teleportNear(target)) return MOVING;
+            return FAILED;
+        }
+        return MOVING;
+    }
+
+    private void walkTo(BlockPos t) {
+        bot.getNavigation().moveTo(t.getX() + 0.5, t.getY(), t.getZ() + 0.5, 1.0);
+    }
+
+    private boolean teleportNear(BlockPos t) {
+        ServerLevel l = level();
+        BlockPos best = null;
+        double bestD = Double.MAX_VALUE;
+        boolean bestSupported = false;
+        for (int dx = -3; dx <= 3; dx++) for (int dy = -2; dy <= 3; dy++) for (int dz = -3; dz <= 3; dz++) {
+            BlockPos p = t.offset(dx, dy, dz);
+            if (p.equals(t) || !empty(p) || !empty(p.above())) continue;
+            boolean sup = !l.getBlockState(p.below()).getCollisionShape(l, p.below()).isEmpty();
+            double d = p.distSqr(t) + (sup ? 0 : 6);
+            if (d < bestD) { bestD = d; best = p; bestSupported = sup; }
+        }
+        if (best == null) return false;
+        bot.getNavigation().stop();
+        bot.teleportTo(best.getX() + 0.5, best.getY(), best.getZ() + 0.5);
+        bot.setDeltaMovement(Vec3.ZERO);
+        bot.setNoGravity(!bestSupported); // hover if there's nothing to stand on (building tall things)
+        return true;
+    }
+
+    private boolean empty(BlockPos p) {
+        return level().getBlockState(p).getCollisionShape(level(), p).isEmpty();
+    }
+
+    private boolean supportedBelow() {
+        BlockPos b = BlockPos.containing(bot.getX(), bot.getY() - 0.1, bot.getZ());
+        return !level().getBlockState(b).getCollisionShape(level(), b).isEmpty();
+    }
+
+    /** If the bot is standing where a block is about to go, pop it on top. */
+    public void moveOutOf(BlockPos pos) {
+        if (bot.getBoundingBox().intersects(new AABB(pos))) {
+            bot.teleportTo(bot.getX(), pos.getY() + 1.0, bot.getZ());
+        }
+    }
+}

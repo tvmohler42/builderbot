@@ -1,0 +1,35 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="MIT"
+
+[[mods]]
+modId="builderbot"
+version="${mod_version}"
+displayName="Builder Bot"
+authors="You"
+description='''
+A robot helper that builds schematics, gathers materials, crafts from any mod's recipes,
+and runs Create machines (presses, mixers, millstones, crushers, saws).
+'''
+
+[[dependencies.builderbot]]
+    modId="forge"
+    mandatory=true
+    versionRange="[47,)"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.builderbot]]
+    modId="minecraft"
+    mandatory=true
+    versionRange="[1.20.1,1.21)"
+    ordering="NONE"
+    side="BOTH"
+
+# Optional: with Create installed the bot can also use Create machines.
+[[dependencies.builderbot]]
+    modId="create"
+    mandatory=false
+    versionRange="*"
+    ordering="AFTER"
+    side="BOTH"

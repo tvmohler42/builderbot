@@ -1,0 +1,315 @@
+package com.builderbot.brain;
+
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.ItemTags;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.crafting.RecipeType;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraftforge.common.ForgeHooks;
+import net.minecraftforge.registries.ForgeRegistries;
+import org.jetbrains.annotations.Nullable;
+
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * The bot's recipe knowledge. It reads every recipe in the game (vanilla and every installed
+ * mod, including Create's machine recipes) and works out the cheapest way to get an item:
+ * take it from a chest, mine it, craft it, smelt it, or run it through a Create machine.
+ */
+public final class Planner {
+    public enum Kind { CRAFT, STONECUT, SMELT, MACHINE, HAND }
+
+    /** One way of making an item. */
+    public record Option(Kind kind, String type, List<Ingredient> inputs, ItemStack result, Recipe<?> recipe) {
+        public int yield() { return Math.max(1, result.getCount()); }
+    }
+
+    /** How to obtain an item. */
+    public enum How { GATHER, RECIPE, EXPEDITION, NETHER_TRIP, END_TRIP, HUNT }
+
+    /** A ranked way to obtain an item. {@code option} is only set for RECIPE. */
+    public record Choice(@Nullable Option option, double cost, How how) {}
+
+    static final double EXPEDITION_COST = 20, NETHER_COST = 40, END_COST = 50, HUNT_COST = 6;
+
+    static final double INF = 1e9;
+    private static final int MAX_DEPTH = 7;
+
+    private static final Map<String, Kind> KINDS = new HashMap<>();
+    static {
+        KINDS.put("minecraft:crafting", Kind.CRAFT);
+        KINDS.put("minecraft:stonecutting", Kind.STONECUT);
+        KINDS.put("minecraft:smelting", Kind.SMELT);
+        KINDS.put("create:pressing", Kind.MACHINE);
+        KINDS.put("create:compacting", Kind.MACHINE);
+        KINDS.put("create:mixing", Kind.MACHINE);
+        KINDS.put("create:milling", Kind.MACHINE);
+        KINDS.put("create:crushing", Kind.MACHINE);
+        KINDS.put("create:cutting", Kind.MACHINE);
+        KINDS.put("create:deploying", Kind.HAND);
+        KINDS.put("create:item_application", Kind.HAND);
+        KINDS.put("create:sandpaper_polishing", Kind.HAND);
+        KINDS.put("create:mechanical_crafting", Kind.HAND);
+    }
+
+    private static Map<Item, List<Option>> index;
+
+    public static void invalidate() {
+        index = null;
+        Ores.invalidate();
+    }
+
+    public static List<Option> options(ServerLevel level, Item item) {
+        if (index == null) buildIndex(level);
+        return index.getOrDefault(item, List.of());
+    }
+
+    private static void buildIndex(ServerLevel level) {
+        Map<Item, List<Option>> map = new HashMap<>();
+        for (Recipe<?> r : level.getRecipeManager().getRecipes()) {
+            ResourceLocation tid = ForgeRegistries.RECIPE_TYPES.getKey(r.getType());
+            if (tid == null) continue;
+            String type = tid.toString();
+            Kind kind = KINDS.get(type);
+            if (kind == null) continue;
+            if (kind == Kind.CRAFT && r.isSpecial()) continue;
+
+            ItemStack out;
+            try {
+                out = r.getResultItem(level.registryAccess());
+            } catch (Exception e) {
+                continue;
+            }
+            if (out == null || out.isEmpty()) continue;
+
+            List<Ingredient> inputs = new ArrayList<>();
+            for (Ingredient i : r.getIngredients()) if (!i.isEmpty()) inputs.add(i);
+            if (inputs.isEmpty()) continue;
+            if (type.startsWith("create:") && needsFluid(r)) continue; // can't carry fluids (yet)
+
+            map.computeIfAbsent(out.getItem(), k -> new ArrayList<>())
+                    .add(new Option(kind, type, List.copyOf(inputs), out.copy(), r));
+        }
+        index = map;
+    }
+
+    /** Every input ingredient of every recipe of the given types (e.g. all pressing recipes). */
+    public static List<Ingredient> inputsFor(ServerLevel level, Collection<String> types) {
+        List<Ingredient> out = new ArrayList<>();
+        if (types.isEmpty()) return out;
+        for (Recipe<?> r : level.getRecipeManager().getRecipes()) {
+            ResourceLocation tid = ForgeRegistries.RECIPE_TYPES.getKey(r.getType());
+            if (tid == null || !types.contains(tid.toString())) continue;
+            for (Ingredient i : r.getIngredients()) if (!i.isEmpty()) out.add(i);
+        }
+        return out;
+    }
+
+    /** Every result item of every recipe of the given types. */
+    public static Set<Item> resultsFor(ServerLevel level, Collection<String> types) {
+        Set<Item> out = new HashSet<>();
+        if (types.isEmpty()) return out;
+        for (Recipe<?> r : level.getRecipeManager().getRecipes()) {
+            ResourceLocation tid = ForgeRegistries.RECIPE_TYPES.getKey(r.getType());
+            if (tid == null || !types.contains(tid.toString())) continue;
+            try {
+                ItemStack s = r.getResultItem(level.registryAccess());
+                if (s != null && !s.isEmpty()) out.add(s.getItem());
+            } catch (Exception ignored) {
+            }
+        }
+        return out;
+    }
+
+    private static boolean needsFluid(Recipe<?> r) {
+        try {
+            Method m = r.getClass().getMethod("getFluidIngredients");
+            Object v = m.invoke(r);
+            return v instanceof Collection<?> c && !c.isEmpty();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    // ------------------------------------------------------------------ cost model
+
+    /** All workable ways to obtain an item, cheapest first. */
+    public static List<Choice> rank(BotBrain b, Item item) {
+        Ctx ctx = new Ctx(b);
+        Set<Item> visiting = new HashSet<>(b.itemsBeingObtained());
+        visiting.add(item);
+        List<Choice> out = new ArrayList<>();
+        if (b.scan().hasSource(item)) out.add(new Choice(null, 2.0, How.GATHER));
+        for (Option o : options(b.level(), item)) {
+            double c = ctx.optionCost(o, 1, visiting);
+            if (c < INF) out.add(new Choice(o, c, How.RECIPE));
+        }
+        for (How h : specialWays(b, item)) {
+            double c = switch (h) {
+                case EXPEDITION -> EXPEDITION_COST;
+                case NETHER_TRIP -> NETHER_COST;
+                case END_TRIP -> END_COST;
+                default -> HUNT_COST;
+            };
+            out.add(new Choice(null, c, h));
+        }
+        out.sort(Comparator.comparingDouble(Choice::cost));
+        return out;
+    }
+
+    /** Ways to get an item that aren't recipes or nearby mining: expeditions, portal trips, hunting. */
+    static List<How> specialWays(BotBrain b, Item item) {
+        List<How> ways = new ArrayList<>();
+        ServerLevel level = b.level();
+        boolean inNether = Ores.isNether(level);
+        boolean inOverworld = level.dimension() == net.minecraft.world.level.Level.OVERWORLD;
+        Ores.Info ore = Ores.info(level, item);
+        if (ore != null) {
+            if (ore.nether() == inNether && (inNether || inOverworld)) ways.add(How.EXPEDITION);
+            else if (ore.nether() && inOverworld && b.scan().hasMachine(DimensionTripTask.NETHER_PORTAL)) ways.add(How.NETHER_TRIP);
+        }
+        net.minecraft.world.entity.EntityType<?> prey = HuntTask.preyFor(item);
+        if (prey != null) {
+            if (HuntTask.nearby(b, prey)) ways.add(How.HUNT);
+            if (prey == net.minecraft.world.entity.EntityType.ENDERMAN && inOverworld
+                    && b.scan().hasMachine(DimensionTripTask.END_PORTAL)) ways.add(How.END_TRIP);
+        }
+        return ways;
+    }
+
+    /** Picks which item to use for an ingredient (e.g. which kind of planks). */
+    public static Item pickItem(BotBrain b, Ingredient ing) {
+        ItemStack[] cands = ing.getItems();
+        if (cands.length == 0) return Items.AIR;
+        Ctx ctx = new Ctx(b);
+        Set<Item> visiting = b.itemsBeingObtained();
+        Item best = cands[0].getItem();
+        double bestCost = INF * 2;
+        for (ItemStack c : cands) {
+            Item it = c.getItem();
+            int have = ctx.stock(it);
+            double cost = have > 0 ? -have : ctx.cost(it, 1, new HashSet<>(visiting));
+            if (cost < bestCost) { bestCost = cost; best = it; }
+        }
+        return best;
+    }
+
+    /** The cheapest tool the bot could get that can harvest this block, or null. */
+    @Nullable
+    public static Item toolFor(BotBrain b, BlockState st) {
+        Item[] ladder = {Items.WOODEN_PICKAXE, Items.STONE_PICKAXE, Items.IRON_PICKAXE, Items.DIAMOND_PICKAXE,
+                Items.WOODEN_AXE, Items.STONE_AXE, Items.WOODEN_SHOVEL, Items.STONE_SHOVEL, Items.IRON_AXE, Items.IRON_SHOVEL};
+        Ctx ctx = new Ctx(b);
+        Item best = null;
+        double bestCost = INF;
+        for (Item t : ladder) {
+            if (!new ItemStack(t).isCorrectToolForDrops(st)) continue;
+            double c = ctx.cost(t, 1, new HashSet<>(b.itemsBeingObtained()));
+            if (c < bestCost) { bestCost = c; best = t; }
+        }
+        return best;
+    }
+
+    /** The cheapest fuel to get for the built-in furnace, or null. */
+    @Nullable
+    public static Item chooseFuel(BotBrain b, Set<Item> exclude) {
+        List<Item> cands = new ArrayList<>(List.of(Items.COAL, Items.CHARCOAL));
+        for (Holder<Item> h : BuiltInRegistries.ITEM.getTagOrEmpty(ItemTags.PLANKS)) cands.add(h.value());
+        for (Holder<Item> h : BuiltInRegistries.ITEM.getTagOrEmpty(ItemTags.LOGS_THAT_BURN)) cands.add(h.value());
+        Ctx ctx = new Ctx(b);
+        Item best = null;
+        double bestCost = INF;
+        for (Item f : cands) {
+            if (exclude.contains(f) || burnTime(f) <= 0) continue;
+            double c = ctx.cost(f, 1, new HashSet<>(b.itemsBeingObtained())) / (burnTime(f) / 200.0);
+            if (c < bestCost) { bestCost = c; best = f; }
+        }
+        return best;
+    }
+
+    public static int burnTime(Item item) {
+        return ForgeHooks.getBurnTime(new ItemStack(item), RecipeType.SMELTING);
+    }
+
+    /** Is the right machine for this recipe nearby? */
+    static boolean stationAvailable(BotBrain b, Option o) {
+        if (o.kind() == Kind.MACHINE) return Machines.find(b, o) != null;
+        if (o.type().equals("create:mechanical_crafting")) {
+            return b.scan().machines("create:mechanical_crafter").stream().anyMatch(p -> Machines.mayUse(b, p));
+        }
+        return true;
+    }
+
+    private static final class Ctx {
+        final BotBrain b;
+        final Map<Item, Integer> storage;
+        final Map<Item, Double> memo = new HashMap<>();
+
+        Ctx(BotBrain b) {
+            this.b = b;
+            this.storage = b.scan().storageTotals();
+        }
+
+        int stock(Item it) {
+            return b.count(it) + storage.getOrDefault(it, 0);
+        }
+
+        double cost(Item item, int depth, Set<Item> visiting) {
+            if (item == Items.AIR || visiting.contains(item)) return INF;
+            if (stock(item) > 0) return 0;
+            if (depth > MAX_DEPTH) return INF;
+            Double m = memo.get(item);
+            if (m != null) return m;
+            memo.put(item, INF); // guard against loops while we work it out
+
+            double best = b.scan().hasSource(item) ? 2.0 : INF;
+            for (How h : specialWays(b, item)) {
+                best = Math.min(best, switch (h) {
+                    case EXPEDITION -> EXPEDITION_COST;
+                    case NETHER_TRIP -> NETHER_COST;
+                    case END_TRIP -> END_COST;
+                    default -> HUNT_COST;
+                });
+            }
+            visiting.add(item);
+            for (Option o : options(b.level(), item)) best = Math.min(best, optionCost(o, depth, visiting));
+            visiting.remove(item);
+            memo.put(item, best);
+            return best;
+        }
+
+        double optionCost(Option o, int depth, Set<Item> visiting) {
+            if (!stationAvailable(b, o)) return INF;
+            double sum = switch (o.kind()) {
+                case CRAFT, STONECUT -> 1.0;
+                case HAND -> 1.5;
+                case MACHINE -> 3.0;
+                case SMELT -> 4.0;
+            };
+            for (Ingredient ing : o.inputs()) {
+                double best = INF;
+                for (ItemStack c : ing.getItems()) best = Math.min(best, cost(c.getItem(), depth + 1, visiting));
+                if (best >= INF) return INF;
+                sum += best;
+            }
+            return sum / o.yield();
+        }
+    }
+
+    private Planner() {}
+}

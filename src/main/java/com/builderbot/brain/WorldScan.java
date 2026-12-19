@@ -1,0 +1,236 @@
+package com.builderbot.brain;
+
+import com.builderbot.BotConfig;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.level.block.entity.BarrelBlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraftforge.common.Tags;
+import net.minecraftforge.common.capabilities.ForgeCapabilities;
+import net.minecraftforge.items.IItemHandler;
+import net.minecraftforge.registries.ForgeRegistries;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * A snapshot of the area around the bot: storage containers, Create machines, and natural
+ * blocks it is allowed to mine (logs, stone, dirt, sand, gravel, ores from any mod...).
+ */
+public class WorldScan {
+    public static final Set<String> MACHINE_IDS = Set.of(
+            "create:mechanical_press", "create:mechanical_mixer", "create:millstone",
+            "create:crushing_wheel_controller", "create:mechanical_saw", "create:mechanical_crafter",
+            "create:basin", "create:depot",
+            "minecraft:nether_portal", "minecraft:end_portal");
+
+    private static final Map<BlockState, Set<Item>> DROP_CACHE = new HashMap<>();
+
+    private final ServerLevel level;
+    private final Map<Item, List<BlockPos>> sources = new HashMap<>();
+    private final List<BlockPos> containers = new ArrayList<>();
+    private final Map<String, List<BlockPos>> machines = new HashMap<>();
+
+    public WorldScan(ServerLevel level, BlockPos center, @Nullable BlockPos exMin, @Nullable BlockPos exMax, Set<BlockPos> allowed) {
+        this.level = level;
+        int r = BotConfig.SCAN_RADIUS.get();
+        int h = BotConfig.SCAN_HEIGHT.get();
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int x = -r; x <= r; x++) {
+            for (int z = -r; z <= r; z++) {
+                for (int y = -h; y <= h; y++) {
+                    m.set(center.getX() + x, center.getY() + y, center.getZ() + z);
+                    if (!level.isLoaded(m)) continue;
+                    BlockState st = level.getBlockState(m);
+                    if (st.isAir()) continue;
+                    ResourceLocation id = ForgeRegistries.BLOCKS.getKey(st.getBlock());
+                    String ids = id == null ? "" : id.toString();
+
+                    if (MACHINE_IDS.contains(ids)) {
+                        machines.computeIfAbsent(ids, k -> new ArrayList<>()).add(m.immutable());
+                    } else if (st.hasBlockEntity() && Storage.isAllowed(level, m, allowed) && handler(level, m, null) != null) {
+                        containers.add(m.immutable()); // only chests you approved, never anyone else's
+                    }
+
+                    boolean inBuild = exMin != null && exMax != null
+                            && m.getX() >= exMin.getX() && m.getX() <= exMax.getX()
+                            && m.getY() >= exMin.getY() && m.getY() <= exMax.getY()
+                            && m.getZ() >= exMin.getZ() && m.getZ() <= exMax.getZ();
+                    if (!inBuild && isNatural(st) && exposed(m) && (!st.is(BlockTags.LOGS) || partOfTree(m))) {
+                        for (Item it : drops(level, st, m)) {
+                            sources.computeIfAbsent(it, k -> new ArrayList<>()).add(m.immutable());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- natural resources
+
+    /** Only mine blocks that are clearly part of nature, so the bot never eats your house. */
+    public static boolean isNatural(BlockState st) {
+        if (st.hasBlockEntity()) return false;
+        if (st.is(BlockTags.LEAVES)) {
+            return !(st.hasProperty(LeavesBlock.PERSISTENT) && st.getValue(LeavesBlock.PERSISTENT));
+        }
+        return st.is(BlockTags.LOGS) || st.is(BlockTags.BASE_STONE_OVERWORLD) || st.is(BlockTags.BASE_STONE_NETHER)
+                || st.is(BlockTags.DIRT) || st.is(BlockTags.SAND) || st.is(Tags.Blocks.GRAVEL)
+                || st.is(Tags.Blocks.ORES) || st.is(Blocks.CLAY);
+    }
+
+    /** A log only counts as a tree if natural leaves are close by (so it never chops someone's log cabin). */
+    private boolean partOfTree(BlockPos p) {
+        for (BlockPos q : BlockPos.betweenClosed(p.offset(-2, 0, -2), p.offset(2, 6, 2))) {
+            BlockState s = level.getBlockState(q);
+            if (s.is(BlockTags.LEAVES) && isNatural(s)) return true;
+        }
+        return false;
+    }
+
+    private boolean exposed(BlockPos p) {
+        for (Direction d : Direction.values()) {
+            if (level.getBlockState(p.relative(d)).isAir()) return true;
+        }
+        return false;
+    }
+
+    public static Set<Item> drops(ServerLevel level, BlockState st, BlockPos pos) {
+        Set<Item> s = DROP_CACHE.get(st);
+        if (s == null) {
+            s = new HashSet<>();
+            ItemStack tool = new ItemStack(Items.NETHERITE_PICKAXE);
+            for (int i = 0; i < 4; i++) { // a few rolls, so random drops (saplings, flint...) are seen
+                for (ItemStack d : Block.getDrops(st, level, pos, null, null, tool)) {
+                    if (!d.isEmpty()) s.add(d.getItem());
+                }
+            }
+            DROP_CACHE.put(st, s);
+        }
+        return s;
+    }
+
+    public boolean hasSource(Item item) {
+        List<BlockPos> l = sources.get(item);
+        return l != null && !l.isEmpty();
+    }
+
+    /** Nearest still-valid block that drops the item, or null. */
+    @Nullable
+    public BlockPos nextSource(Item item, BlockPos from) {
+        List<BlockPos> l = sources.get(item);
+        if (l == null) return null;
+        l.removeIf(p -> {
+            BlockState st = level.getBlockState(p);
+            return st.isAir() || !isNatural(st) || !drops(level, st, p).contains(item);
+        });
+        return l.stream().min(Comparator.comparingDouble(p -> p.distSqr(from))).orElse(null);
+    }
+
+    public void removeSource(BlockPos pos) {
+        for (List<BlockPos> l : sources.values()) l.remove(pos);
+    }
+
+    // ---------------------------------------------------------------- storage
+
+    @Nullable
+    public static IItemHandler handler(ServerLevel level, BlockPos pos, @Nullable Direction side) {
+        BlockEntity be = level.getBlockEntity(pos);
+        if (be == null) return null;
+        IItemHandler h = be.getCapability(ForgeCapabilities.ITEM_HANDLER, side).resolve().orElse(null);
+        if (h == null && side != null) h = be.getCapability(ForgeCapabilities.ITEM_HANDLER, null).resolve().orElse(null);
+        return h;
+    }
+
+    /** Total of every item in nearby storage. */
+    public Map<Item, Integer> storageTotals() {
+        Map<Item, Integer> totals = new HashMap<>();
+        for (BlockPos p : containers) {
+            IItemHandler h = handler(level, p, null);
+            if (h == null) continue;
+            for (int i = 0; i < h.getSlots(); i++) {
+                ItemStack s = h.getStackInSlot(i);
+                if (!s.isEmpty()) totals.merge(s.getItem(), s.getCount(), Integer::sum);
+            }
+        }
+        return totals;
+    }
+
+    @Nullable
+    public BlockPos containerWith(Item item, BlockPos from, Set<BlockPos> skip) {
+        BlockPos best = null;
+        double bestD = Double.MAX_VALUE;
+        for (BlockPos p : containers) {
+            if (skip.contains(p)) continue;
+            IItemHandler h = handler(level, p, null);
+            if (h == null) continue;
+            for (int i = 0; i < h.getSlots(); i++) {
+                if (h.getStackInSlot(i).is(item)) {
+                    double d = p.distSqr(from);
+                    if (d < bestD) { bestD = d; best = p; }
+                    break;
+                }
+            }
+        }
+        return best;
+    }
+
+    /** Takes up to n of an item out of a container into the bot. Returns the amount taken. */
+    public int takeFrom(BlockPos pos, Item item, int n, BotBrain brain) {
+        IItemHandler h = handler(level, pos, null);
+        if (h == null) return 0;
+        int left = n;
+        for (int i = 0; i < h.getSlots() && left > 0; i++) {
+            if (!h.getStackInSlot(i).is(item)) continue;
+            ItemStack got = h.extractItem(i, Math.min(left, 64), false);
+            left -= got.getCount();
+            brain.add(got);
+        }
+        return n - left;
+    }
+
+    // ---------------------------------------------------------------- machines
+
+    public List<BlockPos> machines(String id) {
+        return machines.getOrDefault(id, List.of());
+    }
+
+    public boolean hasMachine(String id) {
+        return !machines(id).isEmpty();
+    }
+
+    @Nullable
+    public BlockPos nearestMachine(String id, BlockPos from) {
+        return machines(id).stream().min(Comparator.comparingDouble(p -> p.distSqr(from))).orElse(null);
+    }
+
+    public static boolean isBlock(ServerLevel level, BlockPos pos, String id) {
+        ResourceLocation rl = ForgeRegistries.BLOCKS.getKey(level.getBlockState(pos).getBlock());
+        return rl != null && rl.toString().equals(id);
+    }
+
+    /** Drops stale entries (e.g. a machine that was broken since the scan). */
+    public void forget(BlockPos pos) {
+        containers.remove(pos);
+        for (Iterator<List<BlockPos>> it = machines.values().iterator(); it.hasNext(); ) it.next().remove(pos);
+    }
+}

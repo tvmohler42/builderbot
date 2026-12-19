@@ -1,0 +1,86 @@
+plugins {
+    id 'eclipse'
+    id 'idea'
+    id 'net.minecraftforge.gradle' version '[6.0,6.2)'
+}
+
+version = mod_version
+group = 'com.builderbot'
+
+base {
+    archivesName = "builderbot-${minecraft_version}"
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+// Bundles the Vosk speech-recognition library inside the mod jar (for voice calls).
+jarJar.enable()
+
+minecraft {
+    mappings channel: 'official', version: minecraft_version
+    copyIdeResources = true
+
+    runs {
+        configureEach {
+            workingDirectory project.file('run')
+            property 'forge.logging.console.level', 'info'
+            mods {
+                builderbot {
+                    source sourceSets.main
+                }
+            }
+        }
+        client {}
+        server { args '--nogui' }
+    }
+}
+
+repositories {
+    mavenCentral() // Vosk speech recognition
+    // Create is NOT needed to compile: the bot talks to Create machines through
+    // Forge's item-handler system and recipe registry, so it works with or without Create.
+}
+
+dependencies {
+    minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
+
+    // Offline speech recognition for voice calls. JNA, which it needs, already ships with Minecraft.
+    minecraftLibrary('com.alphacephei:vosk:0.3.45') { transitive = false }
+    jarJar(group: 'com.alphacephei', name: 'vosk', version: '[0.3.45,0.4)') {
+        transitive = false
+        jarJar.pin(it, '0.3.45')
+    }
+}
+
+// The jar to install is the one WITH Vosk inside: builderbot-1.20.1-x.y.z.jar (the "-slim" one has no voice).
+tasks.named('jar', Jar).configure { archiveClassifier = 'slim' }
+tasks.named('jarJar').configure {
+    archiveClassifier = ''
+    finalizedBy 'reobfJarJar'
+}
+reobf {
+    jarJar {}
+}
+tasks.named('build').configure { dependsOn 'jarJar' }
+
+tasks.named('processResources', ProcessResources).configure {
+    var props = [mod_version: mod_version]
+    inputs.properties props
+    filesMatching('META-INF/mods.toml') { expand props }
+}
+
+tasks.named('jar', Jar).configure {
+    manifest {
+        attributes([
+            'Specification-Title'     : 'builderbot',
+            'Specification-Version'   : '1',
+            'Implementation-Title'    : project.name,
+            'Implementation-Version'  : project.jar.archiveVersion,
+        ])
+    }
+    finalizedBy 'reobfJar'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}

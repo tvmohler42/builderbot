@@ -1,0 +1,220 @@
+# Builder Bot (Minecraft 1.20.1 Forge), v6
+
+A robot helper you can talk to. Create is optional: without it, everything except the Create machine features still works.
+
+**Building and making things**
+- **Builds schematics.** It builds Create schematics block by block.
+- **Crafts anything.** It knows every installed mod's recipes and works out whole crafting chains, using Create machines when needed.
+- **Learns your machines.** It keeps them running, rebuilds them perfectly, builds working copies, and improves them (with undo).
+
+**Getting things for you**
+- **Mining expeditions.** It brings back an exact amount of any ore: diamonds, iron, Create zinc.
+- **The Nether and the End.** Nether trips for netherite, End trips for ender pearls.
+- **Delivery.** Exact amounts of anything, your best food when you're hungry, a full suit of armor, or a specific weapon or piece of armor, delivered to you **or to another player**.
+
+**Running your base**
+- **Animal farms.** It builds pens, breeds animals, harvests meat and shears sheep.
+- **Crop farms.** It builds fields, harvests ripe crops and replants.
+- **Storage.** It sorts your chests and empties farm collectors into storage.
+- **Named storage areas.** It moves items between areas, and fills chests with more of what they already hold.
+- **Safety.** It only uses chests you approve, and only you (and people you trust) can give it orders.
+
+**Talking to it**
+- **Phone (Bot Remote).** Buttons and a type-anything box.
+- **Voice calls.** Talk through your microphone.
+- **A name.** Call it Sparky and talk to it in chat.
+
+**Gravestone.** If it gets knocked out, it leaves a grave with all its stuff and goes back for it.
+
+## Building the .jar
+
+You need **Java 17**. Then run, in the project folder:
+
+```
+gradlew.bat build        (Windows)
+./gradlew build          (Mac/Linux)
+```
+
+Install **`build/libs/builderbot-1.20.1-6.0.0.jar`**, the one without "-slim" (that one has no voice).
+
+**No Java?** Push the folder to GitHub. The included workflow builds it on the **Actions** tab.
+
+Put the jar in your CurseForge profile's `mods` folder: ⋮ → Open Folder → mods.
+
+## Getting started
+
+1. **Craft the bot:** glass on top, iron block / redstone block / iron block, then iron block / crafting table / iron block. Place it. You get its **phone (Bot Remote)**.
+2. **Give it chests to use.** It won't touch any chest until you do. Two ways:
+   - **Storage area:** hold the remote and **sneak + right-click two opposite corners** of your storage room. An orange outline shows the area. Every chest and barrel inside is the bot's to use, including chests you add later.
+   - **Single chests:** look at a chest and say "use this chest" (`/bot chest add`).
+3. **Name it:** "your name is Sparky" (`/bot name Sparky`).
+4. **Talk to it** whichever way you like:
+   - the **phone** (right-click with the remote)
+   - **chat:** `Sparky, get me 10 diamonds`
+   - **voice:** press **B**
+   - `/bot` commands
+
+**Voice setup (one time):**
+1. Download **vosk-model-small-en-us-0.15** from https://alphacephei.com/vosk/models.
+2. Unzip it into `.minecraft/config/builderbot/` (in CurseForge, that's the profile folder's `config`).
+3. Rename the folder to `vosk-model`.
+
+On a call, say its name first ("Sparky, sort my chests"). After that it listens for 15 seconds, so you can follow up without repeating the name. It answers out loud. Say "hang up" or press B to end the call.
+
+## Things you can say
+
+| Say | It does |
+|---|---|
+| "get me ten diamonds", "bring a stack of iron" | Gets them (chests, crafting, mining, expeditions, trips) and hands them to you |
+| "get Steve ten diamonds", "bring 5 torches to Alex" | Same, but delivers to that player |
+| "mine twenty redstone" | Mining expedition |
+| "make 32 andesite alloy" | Crafts it |
+| "I'm hungry", "bring me food" / "give Steve some food" | Brings the best food from storage (cooks if needed) |
+| "suit me up" / "suit up Alex" | Best full suit of armor from your armory, put on |
+| "bring me my diamond sword and shield", "hand me my pickaxe" | That exact gear (best copy), in your hands or worn |
+| "make a cow farm", "make a sheep pen" | Builds a pen and brings animals |
+| "make a wheat farm", "plant a potato field" | Builds or takes over a crop field |
+| "tend the farms", "harvest", "breed" | Breeds, harvests meat, shears, harvests crops, replants, stores produce |
+| "sort my chests" | Sorts storage by category |
+| "collect my iron farm" | Empties farm collectors into storage |
+| "learn this machine as alloy" (look at it) | Learns it |
+| "maintain", "check my machines" | Upkeep / quick check |
+| "rebuild alloy", "copy alloy", "improve alloy", "undo alloy" | Perfect rebuild / working copy / upgrades / revert |
+| "build my house" | Builds that schematic |
+| "use this chest", "use the chests around me", "don't use this chest" | Approve or remove chests |
+| "call this area ores" (stand in it) | Names a storage area |
+| "move everything from mine to vault", "take the iron from mine and put it in storage" | Carries items between areas |
+| "fill this chest" (look at it), "fill the ores area", "restock the vault" | Fills chests with more of what's already in them |
+| "listen to Steve too", "stop listening to Steve" | Shares control of the bot |
+| "come here", "go home", "set home", "status", "stop" | What it sounds like |
+
+## Commands
+
+Commands go to your linked bot (via the remote), or the nearest bot you're allowed to control.
+
+| Command | What it does |
+|---|---|
+| `/bot get <item> [count]` | Gets that many and brings them to you |
+| `/bot give <player> <item> [count]` | Gets that many and delivers them to another player |
+| `/bot mine <item> [count]` | Mining expedition (or Nether trip) for an ore |
+| `/bot craft <item> [count]` | Makes items and keeps them in the bot |
+| `/bot food [count]`, `/bot feed <player> [count]` | Brings food to you or someone else |
+| `/bot autofood on\|off` | Brings food automatically when you're hungry (on by default) |
+| `/bot suit`, `/bot equip <player> suit` | Best armor set, worn |
+| `/bot gear <what>`, `/bot equip <player> <what>` | Specific gear: `diamond_sword`, `bow`, `shield`, `boots`, `pickaxe, shield`... |
+| `/bot armory add` / `clear` | Marks the chest you're looking at as your armor chest |
+| `/bot ranch <animal> [keep]` | Builds a pen where you're looking (cow, sheep, pig, chicken, rabbit, goat) |
+| `/bot cropfarm <crop>` | Crop field where you're looking (wheat, carrot, potato, beetroot) |
+| `/bot tend`, `/bot autofarm <min>`, `/bot fields` | Farm chores now / on a timer / list farms |
+| `/bot chest add` / `remove` / `area [r]` / `list` / `clear` | Approved chests |
+| `/bot area name <name>` / `list` / `remove` / `clear` | Storage areas (draw new ones with the remote) |
+| `/bot move <from> <to> [item]` | Moves everything (or one item) between areas. Places: an area name, `here`, `chest` (the one you're looking at), `storage` |
+| `/bot fill [where]` | Fills the chest you're looking at (or an area) with more of the same items |
+| `/bot trust <player>`, `/bot untrust <name>`, `/bot trusted` | Who else it listens to (owner only) |
+| `/bot sort`, `/bot farm add <name>`, `/bot collect [farm]`, `/bot autocollect <min>` | Storage and farm collectors |
+| `/bot learn <name> [radius]`, `/bot machines`, `/bot forget <name>` | Learned machines |
+| `/bot maintain [name]`, `/bot autocare <min>`, `/bot check` | Machine upkeep |
+| `/bot rebuild <name>`, `/bot copy <name> [rot]`, `/bot improve <name>`, `/bot undo <name>` | Rebuild / copy / improve / revert |
+| `/bot build <schematic> [rot]`, `/bot schematics` | Schematics |
+| `/bot name <name>`, `/bot sethome`, `/bot home`, `/bot come`, `/bot status`, `/bot stop` | Basics |
+
+## Farms
+
+**Animal farms.** Look at a flat spot and say "make a cow farm" (`/bot ranch cow 8`).
+- It crafts fences, builds a 9×9 pen with a gate, and leads cows it finds nearby into it.
+- It won't take animals that look like they belong to someone: named, leashed, tamed or penned.
+- On each round of chores it:
+  - **Breeds** pairs with the right food until there are as many as you asked for.
+  - **Harvests** extra adults for meat. It never touches babies.
+  - **Shears** sheep, if it has shears.
+  - **Picks up** eggs.
+
+**Crop farms.** Look at some dirt and say "make a wheat farm" (`/bot cropfarm wheat`).
+- It digs a water hole, tills a 9×9 plot and plants it. If you're looking at existing farmland, it takes that over instead.
+- On each round it harvests ripe crops and replants right away. Modded crops work too.
+
+**Chores.** "Tend the farms" (`/bot tend`), or `/bot autofarm 15` for every 15 minutes. All the meat, wool, eggs and crops go to storage. It keeps a few seeds and some animal feed for next time.
+
+## Storage areas: naming, moving, filling
+
+- **Naming.** New areas start as `area1`, `area2` and so on. Stand inside one (or look at it) and say "call this area ores" (`/bot area name ores`).
+- **Moving.** "Move everything from mine to vault", or "take the iron from mine and put it in storage".
+  - The bot carries it over, as many trips as it takes, putting things next to matching items.
+  - Places can be an area name, "here" (the area you're standing in), "this chest" (the one you're looking at) or "storage" (all approved chests).
+- **Filling.** "Fill this chest" (look at it), "fill the ores area" or "restock the vault".
+  - It tops up partial stacks and shares the empty slots between the items already in each chest.
+  - It takes from your other approved chests first, then crafts or mines what's missing. It never takes from the chests it's filling.
+  - **Limit:** it crafts or mines at most 256 of each item per run, so a chest of diamonds doesn't send it on a giant dig. Say "fill" again for more.
+  - Tools and enchanted gear aren't copied.
+
+## Food and armor
+
+- **Food.** "Bring me food" brings 16 of the most filling food in your storage. It skips rotten flesh, raw chicken and golden apples. If you only have raw meat or potatoes, it cooks some.
+  - When your hunger drops low and the bot is free and nearby, it brings food on its own. Turn that off with `/bot autofood off`.
+- **Suit.** "Suit me up" takes the best helmet, chestplate, leggings and boots, judging by material, enchantments and wear.
+  - It looks in your armory first (`/bot armory add` on your armor chests), then your approved storage.
+  - Pieces go straight onto you if that slot is empty. Otherwise they go in your inventory.
+- **Specific gear.** "Bring me my netherite helmet and my bow" gets exactly those, the best copy of each.
+  - Asking by type ("my sword", "my boots") gets the best one of that kind.
+  - Weapons and tools go in your hand if it's empty, and a shield goes in your off-hand.
+  - If you don't have one, it says so instead of crafting one. Say "make a diamond sword" for that.
+
+## For other players
+
+- **Deliveries:** add a name and it goes to that player: "get Steve 10 diamonds", "give Alex some food", "suit up Steve", "bring my bow to Alex". You both get a message when it's delivered.
+- **Sharing control:** "listen to Steve too" (`/bot trust Steve`) lets Steve give it orders, link his own remote, call it and ask for things. Only you can add or remove people.
+
+## Safety: whose stuff it touches
+
+- **Chests:** only your approved chests and storage areas, plus containers you pointed it at yourself (farm collectors, your armory, machine chests you approved). It never takes from or sorts anyone else's chests.
+- **Orders:** only you, the players you trust, and server ops can give it orders, link a remote to it, or open its inventory.
+- **Mining:** only natural terrain (stone, dirt, sand, gravel, ores) and logs that are part of an actual tree. Never logs in a build. It never breaks chests or machines.
+- **Create machines:** for crafting, it only uses machines near its home or inside machines you taught it. The quick "check" only reports on other machines; it doesn't touch them.
+- **Animals:** it doesn't hunt or take animals that look owned.
+
+## Machines: learn, maintain, rebuild, copy, improve
+
+- **Learn.** Look at a machine and say "learn this machine as alloy". It records:
+  - every block, how it's turned, and its settings (belt links, filters, arm targets)
+  - water sources
+  - which approved chests feed it and which collect from it
+
+  It doesn't record items inside machines. It also saves `schematics/builderbot_<name>.nbt`.
+- **Maintain** (or `/bot autocare <min>`):
+  - rebuilds missing parts exactly and turns rotated parts back
+  - empties full outputs and unclogs machines
+  - refills inputs
+  - reports stalls, overstressed networks and cold blaze burners
+- **Rebuild** puts it back perfectly where it was. **Copy** builds a working duplicate where you look (`/bot copy alloy 90` turns it).
+- **Improve** makes safe upgrades: output hoppers, lighting, fueling. It also suggests design changes, with real stress numbers. **Undo** reverts it.
+
+## Expeditions, trips, gravestone
+
+- **Diamonds** and other ores: it gets the right pickaxe first, digs a staircase down to the best height, branch-mines, plugs lava and water, places torches, then walks back.
+- **Netherite:** needs a lit Nether portal near the bot. It mines ancient debris at Y 15, returns, then smelts and crafts.
+- **Ender pearls:** it hunts nearby endermen. If there are none, it goes through an open End portal near the bot.
+- **While it works,** it keeps its area loaded.
+- **If a mob, lava or the void gets it,** it's knocked out instead of killed:
+  - It leaves a **Bot Grave** holding its stuff, which can't be broken.
+  - It wakes up at home and goes back for the grave.
+  - You can right-click the grave to take the items yourself.
+- **Only you (or `/kill`) can really kill it.**
+
+## Settings
+
+`config/builderbot-common.toml`:
+- scan radius
+- build, smelt and dig speeds
+- expedition tunnel length
+- machine timeout
+- `allowTeleport`
+- `clearBuildArea`
+- `keepChunksLoaded`
+
+## Known limits
+
+- **Not done:** recipes needing fluids, sequenced assembly, and netherite tools (smithing). Keep those items in storage and it will use them.
+- **Copies of very complex contraptions** (trains, gantries, glued contraptions) may need a touch-up.
+- **Jobs in progress aren't saved.** A reload or knockout forgets the current job. Settings, farms, machines, chests, trust list and name are saved.
+- **Far-away bots:** your linked bot only responds while its area is loaded.
+- **Voice** needs a microphone Java can use (on macOS, allow microphone access).

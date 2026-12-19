@@ -1,0 +1,736 @@
+package com.builderbot;
+
+import com.builderbot.brain.BotBrain;
+import com.builderbot.brain.BuildTask;
+import com.builderbot.brain.FetchTask;
+import com.builderbot.brain.CropFarmTask;
+import com.builderbot.brain.Pantry;
+import com.builderbot.brain.RanchTask;
+import com.builderbot.brain.SuitTask;
+import com.builderbot.brain.GearTask;
+import com.builderbot.brain.TendTask;
+import com.builderbot.brain.Blueprints;
+import com.builderbot.brain.ImproveTask;
+import com.builderbot.brain.UndoTask;
+import com.builderbot.brain.CollectTask;
+import com.builderbot.brain.LearnTask;
+import com.builderbot.brain.LearnedMachine;
+import com.builderbot.brain.MaintainTask;
+import com.builderbot.brain.SortTask;
+import com.builderbot.brain.WorldScan;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import java.util.UUID;
+import com.builderbot.brain.GatherTask;
+import com.builderbot.brain.GoToTask;
+import com.builderbot.brain.ObtainTask;
+import com.builderbot.brain.Task;
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.suggestion.SuggestionProvider;
+import net.minecraft.commands.CommandBuildContext;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.arguments.item.ItemArgument;
+import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtUtils;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraftforge.event.RegisterCommandsEvent;
+import org.jetbrains.annotations.Nullable;
+
+import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.List;
+
+/**
+ * /bot build <schematic> [rotation]   build a schematic starting where you stand
+ * /bot get <item> [count]             get exactly that many any way it can, then bring them to you
+ * /bot mine <item> [count]            go on a mining expedition (or a Nether trip) for an ore, then bring it to you
+ * /bot craft <item> [count]           make items and keep them in the bot's inventory
+ * /bot gather <item> [count]          mine for it
+ * /bot come | stop | status | schematics
+ */
+public final class BotCommands {
+
+    private static final SuggestionProvider<CommandSourceStack> SCHEMATICS = (ctx, builder) ->
+            SharedSuggestionProvider.suggest(
+                    Schematics.list().stream().map(s -> s.matches("[0-9A-Za-z_.+-]+") ? s : "\"" + s + "\""),
+                    builder);
+
+    public static void register(RegisterCommandsEvent event) {
+        CommandDispatcher<CommandSourceStack> d = event.getDispatcher();
+        CommandBuildContext ctx = event.getBuildContext();
+
+        d.register(Commands.literal("bot")
+                .then(Commands.literal("build")
+                        .then(Commands.argument("schematic", StringArgumentType.string()).suggests(SCHEMATICS)
+                                .executes(c -> build(c, 0))
+                                .then(Commands.argument("rotation", IntegerArgumentType.integer(0, 270))
+                                        .executes(c -> build(c, IntegerArgumentType.getInteger(c, "rotation"))))))
+                .then(Commands.literal("get")
+                        .then(Commands.argument("item", ItemArgument.item(ctx))
+                                .executes(c -> fetch(c, 1, false))
+                                .then(Commands.argument("count", IntegerArgumentType.integer(1, 1728))
+                                        .executes(c -> fetch(c, IntegerArgumentType.getInteger(c, "count"), false)))))
+                .then(Commands.literal("mine")
+                        .then(Commands.argument("item", ItemArgument.item(ctx))
+                                .executes(c -> fetch(c, 1, true))
+                                .then(Commands.argument("count", IntegerArgumentType.integer(1, 1728))
+                                        .executes(c -> fetch(c, IntegerArgumentType.getInteger(c, "count"), true)))))
+                .then(Commands.literal("craft")
+                        .then(Commands.argument("item", ItemArgument.item(ctx))
+                                .executes(c -> get(c, 1, false))
+                                .then(Commands.argument("count", IntegerArgumentType.integer(1, 1728))
+                                        .executes(c -> get(c, IntegerArgumentType.getInteger(c, "count"), false)))))
+                .then(Commands.literal("gather")
+                        .then(Commands.argument("item", ItemArgument.item(ctx))
+                                .executes(c -> get(c, 16, true))
+                                .then(Commands.argument("count", IntegerArgumentType.integer(1, 1728))
+                                        .executes(c -> get(c, IntegerArgumentType.getInteger(c, "count"), true)))))
+                .then(Commands.literal("come").executes(BotCommands::come))
+                .then(Commands.literal("stop").executes(BotCommands::stop))
+                .then(Commands.literal("status").executes(BotCommands::status))
+                .then(Commands.literal("schematics").executes(BotCommands::listSchematics)));
+        ctxRef = ctx;
+        registerHomeAndMachines(d);
+    }
+
+    /** Set by the phone's network packet so commands go to the linked bot, wherever it is. */
+    public static final ThreadLocal<UUID> REMOTE_TARGET = new ThreadLocal<>();
+
+    private static final SuggestionProvider<CommandSourceStack> FARMS = (ctx, builder) -> {
+        BuilderBotEntity bot = quietBot(ctx.getSource());
+        return SharedSuggestionProvider.suggest(bot == null ? List.of() : bot.getFarms().keySet(), builder);
+    };
+    private static final SuggestionProvider<CommandSourceStack> MACHINES = (ctx, builder) -> {
+        BuilderBotEntity bot = quietBot(ctx.getSource());
+        return SharedSuggestionProvider.suggest(bot == null ? List.of() : bot.getMachines().keySet(), builder);
+    };
+
+    private static CommandBuildContext ctxRef;
+
+    private static int giveTo(CommandContext<CommandSourceStack> c, int count) throws CommandSyntaxException {
+        ServerPlayer friend = EntityArgument.getPlayer(c, "player");
+        Item item = ItemArgument.getItem(c, "item").getItem();
+        return withBot(c, (bot, p) -> {
+            bot.botBrain().start(new FetchTask(item, count, false, friend.getUUID()), p);
+            bot.botBrain().say("Getting " + count + " " + BotBrain.name(item) + " for " + friend.getName().getString() + ".");
+        });
+    }
+
+    private static int feedPlayer(CommandContext<CommandSourceStack> c, int count) throws CommandSyntaxException {
+        ServerPlayer friend = EntityArgument.getPlayer(c, "player");
+        return withBot(c, (bot, p) -> {
+            Item it = Pantry.pick(bot.botBrain());
+            if (it == null) { bot.botBrain().say("There's no food in storage and nothing I can cook right now."); return; }
+            bot.botBrain().start(new FetchTask(it, count, false, friend.getUUID()), p);
+            bot.botBrain().say("Bringing " + count + " " + BotBrain.name(it) + " to " + friend.getName().getString() + ".");
+        });
+    }
+
+    private static void registerHomeAndMachines(CommandDispatcher<CommandSourceStack> d) {
+        d.register(Commands.literal("bot")
+                .then(Commands.literal("name").then(Commands.argument("name", StringArgumentType.greedyString())
+                        .executes(c -> withBot(c, (bot, p) -> {
+                            String n = StringArgumentType.getString(c, "name").trim();
+                            if (n.length() > 24) n = n.substring(0, 24);
+                            bot.setCustomName(Component.literal(n));
+                            bot.setCustomNameVisible(true);
+                            for (int i = 0; i < p.getInventory().getContainerSize(); i++) { // keep your remote up to date
+                                ItemStack s = p.getInventory().getItem(i);
+                                if (bot.getUUID().equals(BotRemoteItem.linked(s))) BotRemoteItem.link(s, bot);
+                            }
+                            bot.botBrain().say("Call me " + n + "! On a call, say my name before what you need. You can also type \"" + n + ", sort my chests\" in chat.");
+                        }))))
+                .then(Commands.literal("sethome").executes(c -> withBot(c, (bot, p) -> {
+                    bot.setHome(p.blockPosition());
+                    bot.botBrain().say("Home set here." + (bot.getChests().isEmpty()
+                            ? " I won't touch any chests until you approve them: look at one and say \"use this chest\", or \"use the chests around me\"." : ""));
+                })))
+                .then(Commands.literal("trust").then(Commands.argument("player", EntityArgument.player())
+                        .executes(c -> {
+                            ServerPlayer friend = EntityArgument.getPlayer(c, "player");
+                            return withBot(c, (bot, p) -> {
+                                if (!bot.isOwner(p)) { bot.botBrain().say("Only my owner can choose who I listen to."); return; }
+                                bot.getTrusted().put(friend.getUUID(), friend.getName().getString());
+                                bot.botBrain().say("OK, I'll listen to " + friend.getName().getString() + " too.");
+                                friend.sendSystemMessage(BotBrain.tagged(bot.getName().getString(), p.getName().getString()
+                                        + " says I can take orders from you! Craft a Bot Remote and right-click me with it, or use /bot commands."));
+                            });
+                        })))
+                .then(Commands.literal("untrust").then(Commands.argument("name", StringArgumentType.word())
+                        .suggests((ctx, sb) -> {
+                            BuilderBotEntity bot = quietBot(ctx.getSource());
+                            return SharedSuggestionProvider.suggest(bot == null ? List.of() : bot.getTrusted().values(), sb);
+                        })
+                        .executes(c -> withBot(c, (bot, p) -> {
+                            if (!bot.isOwner(p)) { bot.botBrain().say("Only my owner can choose who I listen to."); return; }
+                            String n = StringArgumentType.getString(c, "name");
+                            boolean removed = bot.getTrusted().values().removeIf(v -> v.equalsIgnoreCase(n));
+                            bot.botBrain().say(removed ? "I won't take orders from " + n + " anymore." : n + " wasn't on my list.");
+                        }))))
+                .then(Commands.literal("trusted").executes(c -> withBot(c, (bot, p) -> bot.botBrain().say(bot.getTrusted().isEmpty()
+                        ? "I only listen to my owner. Say \"listen to <name> too\" to add someone."
+                        : "I also listen to: " + String.join(", ", bot.getTrusted().values()) + "."))))
+                .then(Commands.literal("move").then(Commands.argument("from", StringArgumentType.word()).suggests(PLACES)
+                        .then(Commands.argument("to", StringArgumentType.word()).suggests(PLACES)
+                                .executes(c -> withBot(c, (bot, p) -> move(bot, p, StringArgumentType.getString(c, "from"),
+                                        StringArgumentType.getString(c, "to"), null)))
+                                .then(Commands.argument("item", ItemArgument.item(ctxRef))
+                                        .executes(c -> {
+                                            Item it = ItemArgument.getItem(c, "item").getItem();
+                                            return withBot(c, (bot, p) -> move(bot, p, StringArgumentType.getString(c, "from"),
+                                                    StringArgumentType.getString(c, "to"), it));
+                                        })))))
+                .then(Commands.literal("fill")
+                        .executes(c -> withBot(c, (bot, p) -> fill(bot, p, "this")))
+                        .then(Commands.argument("where", StringArgumentType.word()).suggests(PLACES)
+                                .executes(c -> withBot(c, (bot, p) -> fill(bot, p, StringArgumentType.getString(c, "where"))))))
+                .then(Commands.literal("area")
+                        .then(Commands.literal("name").then(Commands.argument("name", StringArgumentType.word())
+                                .executes(c -> withBot(c, (bot, p) -> {
+                                    String n = StringArgumentType.getString(c, "name").toLowerCase();
+                                    com.builderbot.brain.Storage.Zone z = zoneAt(bot, p);
+                                    if (z == null) { bot.botBrain().say("Stand in (or look at) one of my storage areas to name it."); return; }
+                                    if (bot.getZones().stream().anyMatch(o -> o != z && o.name().equals(n))) { bot.botBrain().say("There's already an area called " + n + "."); return; }
+                                    bot.getZones().set(bot.getZones().indexOf(z), z.renamed(n));
+                                    bot.botBrain().say("This area is now called '" + n + "'.");
+                                }))))
+                        .then(Commands.literal("list").executes(c -> withBot(c, (bot, p) -> bot.botBrain().say(bot.getZones().isEmpty()
+                                ? "No storage areas. Hold the remote and sneak + right-click two corners to make one."
+                                : "Storage areas: " + bot.getZones().stream().map(z -> "'" + z.name() + "' (" + z.min().toShortString() + " to " + z.max().toShortString() + ")")
+                                .collect(java.util.stream.Collectors.joining("; "))))))
+                        .then(Commands.literal("remove").executes(c -> withBot(c, (bot, p) -> {
+                            boolean removed = bot.getZones().removeIf(z -> z.contains(p.blockPosition()));
+                            bot.botBrain().say(removed ? "Removed the storage area you're standing in." : "You're not standing in one of my storage areas.");
+                        })))
+                        .then(Commands.literal("clear").executes(c -> withBot(c, (bot, p) -> {
+                            bot.getZones().clear();
+                            bot.botBrain().say("All storage areas removed.");
+                        }))))
+                .then(Commands.literal("chest")
+                        .then(Commands.literal("add").executes(c -> withBot(c, (bot, p) -> {
+                            BlockPos pos = lookedAt(p);
+                            if (pos == null || WorldScan.handler(p.serverLevel(), pos, null) == null) { bot.botBrain().say("Look at the chest you want me to use."); return; }
+                            if (!bot.getChests().contains(pos)) bot.getChests().add(pos.immutable());
+                            bot.botBrain().say("OK, I can use that chest (" + bot.getChests().size() + " approved).");
+                        })))
+                        .then(Commands.literal("remove").executes(c -> withBot(c, (bot, p) -> {
+                            BlockPos pos = lookedAt(p);
+                            boolean removed = pos != null && (bot.getChests().remove(pos) | bot.getArmory().remove(pos));
+                            bot.botBrain().say(removed ? "I won't touch that chest anymore." : "That chest wasn't on my list.");
+                        })))
+                        .then(Commands.literal("area")
+                                .executes(c -> withBot(c, (bot, p) -> chestArea(bot, p, 6)))
+                                .then(Commands.argument("radius", IntegerArgumentType.integer(1, 16))
+                                        .executes(c -> withBot(c, (bot, p) -> chestArea(bot, p, IntegerArgumentType.getInteger(c, "radius"))))))
+                        .then(Commands.literal("list").executes(c -> withBot(c, (bot, p) -> bot.botBrain().say(bot.getChests().isEmpty()
+                                ? "No approved chests. Look at one and say \"use this chest\"."
+                                : "Approved chests: " + bot.getChests().stream().map(BlockPos::toShortString).collect(java.util.stream.Collectors.joining("; "))))))
+                        .then(Commands.literal("clear").executes(c -> withBot(c, (bot, p) -> {
+                            bot.getChests().clear();
+                            bot.botBrain().say("Cleared. I won't use any chests until you approve some.");
+                        }))))
+                .then(Commands.literal("home").executes(c -> withBot(c, (bot, p) ->
+                        bot.botBrain().start(new GoToTask(bot.getHome()), p))))
+                .then(Commands.literal("sort").executes(c -> withBot(c, (bot, p) ->
+                        bot.botBrain().start(new SortTask(), p))))
+                .then(Commands.literal("farm")
+                        .then(Commands.literal("add").then(Commands.argument("name", StringArgumentType.word())
+                                .executes(c -> withBot(c, (bot, p) -> farmAdd(bot, p, StringArgumentType.getString(c, "name"))))))
+                        .then(Commands.literal("remove").then(Commands.argument("name", StringArgumentType.word()).suggests(FARMS)
+                                .executes(c -> withBot(c, (bot, p) -> {
+                                    String n = StringArgumentType.getString(c, "name").toLowerCase();
+                                    bot.botBrain().say(bot.getFarms().remove(n) != null ? "Forgot the " + n + " farm." : "No farm called " + n + ".");
+                                }))))
+                        .then(Commands.literal("list").executes(c -> withBot(c, (bot, p) -> bot.botBrain().say(bot.getFarms().isEmpty()
+                                ? "No farms yet. Look at a farm's collection chest and use /bot farm add <name>"
+                                : "Farms: " + bot.getFarms().entrySet().stream().map(e -> e.getKey() + " (" + e.getValue().size() + " containers)")
+                                .collect(java.util.stream.Collectors.joining(", ")))))))
+                .then(Commands.literal("collect")
+                        .executes(c -> withBot(c, (bot, p) -> bot.botBrain().start(new CollectTask(null), p)))
+                        .then(Commands.argument("farm", StringArgumentType.word()).suggests(FARMS)
+                                .executes(c -> withBot(c, (bot, p) -> {
+                                    String n = StringArgumentType.getString(c, "farm");
+                                    bot.botBrain().start(new CollectTask(n.equalsIgnoreCase("all") ? null : n), p);
+                                }))))
+                .then(Commands.literal("autocollect").then(Commands.argument("minutes", IntegerArgumentType.integer(0, 1440))
+                        .executes(c -> withBot(c, (bot, p) -> {
+                            int m = IntegerArgumentType.getInteger(c, "minutes");
+                            bot.setAutoCollectMinutes(m);
+                            bot.botBrain().say(m == 0 ? "Auto-collect off." : "I'll empty the farms every " + m + " minutes when I'm free.");
+                        }))))
+                .then(Commands.literal("check").executes(c -> withBot(c, (bot, p) ->
+                        bot.botBrain().start(MaintainTask.quickCheck(bot.botBrain()), p))))
+                .then(Commands.literal("learn").then(Commands.argument("name", StringArgumentType.word())
+                        .executes(c -> withBot(c, (bot, p) -> learn(bot, p, StringArgumentType.getString(c, "name"), 8)))
+                        .then(Commands.argument("radius", IntegerArgumentType.integer(2, 24))
+                                .executes(c -> withBot(c, (bot, p) -> learn(bot, p, StringArgumentType.getString(c, "name"),
+                                        IntegerArgumentType.getInteger(c, "radius")))))))
+                .then(Commands.literal("machines").executes(c -> withBot(c, (bot, p) -> {
+                    if (bot.getMachines().isEmpty()) bot.botBrain().say("I haven't learned any machines yet. Look at one and say \"learn <name>\".");
+                    else bot.getMachines().values().forEach(m -> bot.botBrain().say("'" + m.name() + "': " + m.summary()));
+                })))
+                .then(Commands.literal("forget").then(Commands.argument("name", StringArgumentType.word()).suggests(MACHINES)
+                        .executes(c -> withBot(c, (bot, p) -> {
+                            String n = StringArgumentType.getString(c, "name").toLowerCase();
+                            bot.botBrain().say(bot.getMachines().remove(n) != null ? "Forgot '" + n + "'." : "I don't know a machine called " + n + ".");
+                        }))))
+                .then(Commands.literal("maintain")
+                        .executes(c -> withBot(c, (bot, p) -> maintain(bot, p, null)))
+                        .then(Commands.argument("name", StringArgumentType.word()).suggests(MACHINES)
+                                .executes(c -> withBot(c, (bot, p) -> maintain(bot, p, StringArgumentType.getString(c, "name"))))))
+                .then(Commands.literal("rebuild").then(Commands.argument("name", StringArgumentType.word()).suggests(MACHINES)
+                        .executes(c -> withBot(c, (bot, p) -> {
+                            LearnedMachine m = bot.getMachines().get(StringArgumentType.getString(c, "name").toLowerCase());
+                            if (m == null) { bot.botBrain().say("I don't know that machine. Look at it and say \"learn <name>\" first."); return; }
+                            bot.botBrain().start(new BuildTask(m.name(), Blueprints.inPlace(m), bot.botBrain()), p);
+                            bot.botBrain().say("Rebuilding '" + m.name() + "' exactly as it was.");
+                        }))))
+                .then(Commands.literal("copy").then(Commands.argument("name", StringArgumentType.word()).suggests(MACHINES)
+                        .executes(c -> withBot(c, (bot, p) -> copy(bot, p, StringArgumentType.getString(c, "name"), 0)))
+                        .then(Commands.argument("rotation", IntegerArgumentType.integer(0, 270))
+                                .executes(c -> withBot(c, (bot, p) -> copy(bot, p, StringArgumentType.getString(c, "name"),
+                                        IntegerArgumentType.getInteger(c, "rotation")))))))
+                .then(Commands.literal("improve").then(Commands.argument("name", StringArgumentType.word()).suggests(MACHINES)
+                        .executes(c -> withBot(c, (bot, p) -> bot.botBrain().start(new ImproveTask(StringArgumentType.getString(c, "name")), p)))))
+                .then(Commands.literal("undo").then(Commands.argument("name", StringArgumentType.word()).suggests(MACHINES)
+                        .executes(c -> withBot(c, (bot, p) -> bot.botBrain().start(new UndoTask(StringArgumentType.getString(c, "name")), p)))))
+                .then(Commands.literal("ranch").then(Commands.argument("animal", StringArgumentType.word()).suggests(ANIMALS)
+                        .executes(c -> withBot(c, (bot, p) -> ranch(bot, p, StringArgumentType.getString(c, "animal"), 6)))
+                        .then(Commands.argument("keep", IntegerArgumentType.integer(2, 40))
+                                .executes(c -> withBot(c, (bot, p) -> ranch(bot, p, StringArgumentType.getString(c, "animal"),
+                                        IntegerArgumentType.getInteger(c, "keep")))))))
+                .then(Commands.literal("cropfarm").then(Commands.argument("crop", StringArgumentType.word()).suggests(CROPS)
+                        .executes(c -> withBot(c, (bot, p) -> cropFarm(bot, p, StringArgumentType.getString(c, "crop"))))))
+                .then(Commands.literal("tend").executes(c -> withBot(c, (bot, p) -> bot.botBrain().start(new TendTask(), p))))
+                .then(Commands.literal("autofarm").then(Commands.argument("minutes", IntegerArgumentType.integer(0, 1440))
+                        .executes(c -> withBot(c, (bot, p) -> {
+                            int m = IntegerArgumentType.getInteger(c, "minutes");
+                            bot.setAutoFarmMinutes(m);
+                            bot.botBrain().say(m == 0 ? "Auto-farming off." : "I'll tend the animals and crops every " + m + " minutes when I'm free.");
+                        }))))
+                .then(Commands.literal("fields").executes(c -> withBot(c, (bot, p) -> {
+                    if (bot.getRanches().isEmpty() && bot.getCropFarms().isEmpty()) { bot.botBrain().say("No animal or crop farms yet."); return; }
+                    bot.getRanches().values().forEach(r -> bot.botBrain().say("Ranch '" + r.name() + "': " + r.animal().getPath() + ", keeping " + r.keep()));
+                    bot.getCropFarms().values().forEach(f -> bot.botBrain().say("Field '" + f.name() + "': " + BotBrain.name(f.seed()) + ", " + f.plots().size() + " plots"));
+                })))
+                .then(Commands.literal("food")
+                        .executes(c -> withBot(c, (bot, p) -> food(bot, p, 16)))
+                        .then(Commands.argument("count", IntegerArgumentType.integer(1, 64))
+                                .executes(c -> withBot(c, (bot, p) -> food(bot, p, IntegerArgumentType.getInteger(c, "count"))))))
+                .then(Commands.literal("autofood")
+                        .then(Commands.literal("on").executes(c -> withBot(c, (bot, p) -> { bot.setAutoFood(true); bot.botBrain().say("I'll bring you food when you're hungry."); })))
+                        .then(Commands.literal("off").executes(c -> withBot(c, (bot, p) -> { bot.setAutoFood(false); bot.botBrain().say("OK, I won't bring food unless you ask."); }))))
+                .then(Commands.literal("give").then(Commands.argument("player", EntityArgument.player())
+                        .then(Commands.argument("item", ItemArgument.item(ctxRef))
+                                .executes(c -> giveTo(c, 1))
+                                .then(Commands.argument("count", IntegerArgumentType.integer(1, 1728))
+                                        .executes(c -> giveTo(c, IntegerArgumentType.getInteger(c, "count")))))))
+                .then(Commands.literal("feed").then(Commands.argument("player", EntityArgument.player())
+                        .executes(c -> feedPlayer(c, 16))
+                        .then(Commands.argument("count", IntegerArgumentType.integer(1, 64))
+                                .executes(c -> feedPlayer(c, IntegerArgumentType.getInteger(c, "count"))))))
+                .then(Commands.literal("equip").then(Commands.argument("player", EntityArgument.player())
+                        .then(Commands.argument("what", StringArgumentType.greedyString())
+                                .executes(c -> {
+                                    ServerPlayer friend = EntityArgument.getPlayer(c, "player");
+                                    String what = StringArgumentType.getString(c, "what");
+                                    boolean suit = what.trim().equalsIgnoreCase("suit");
+                                    return withBot(c, (bot, p) -> {
+                                        bot.botBrain().start(suit ? new SuitTask(friend.getUUID()) : new GearTask(what, friend.getUUID()), p);
+                                        bot.botBrain().say("Getting " + (suit ? "a suit of armor" : what) + " for " + friend.getName().getString() + ".");
+                                    });
+                                }))))
+                .then(Commands.literal("gear").then(Commands.argument("what", StringArgumentType.greedyString())
+                        .executes(c -> withBot(c, (bot, p) -> bot.botBrain().start(new GearTask(StringArgumentType.getString(c, "what")), p)))))
+                .then(Commands.literal("suit").executes(c -> withBot(c, (bot, p) -> bot.botBrain().start(new SuitTask(), p))))
+                .then(Commands.literal("armory")
+                        .then(Commands.literal("add").executes(c -> withBot(c, (bot, p) -> {
+                            BlockPos pos = lookedAt(p);
+                            if (pos == null || WorldScan.handler(p.serverLevel(), pos, null) == null) { bot.botBrain().say("Look at the chest where you keep armor."); return; }
+                            if (!bot.getArmory().contains(pos)) bot.getArmory().add(pos.immutable());
+                            bot.botBrain().say("That chest is part of your armory now (" + bot.getArmory().size() + " total).");
+                        })))
+                        .then(Commands.literal("clear").executes(c -> withBot(c, (bot, p) -> { bot.getArmory().clear(); bot.botBrain().say("Armory cleared. I'll look through all of storage."); }))))
+                .then(Commands.literal("autocare").then(Commands.argument("minutes", IntegerArgumentType.integer(0, 1440))
+                        .executes(c -> withBot(c, (bot, p) -> {
+                            int m = IntegerArgumentType.getInteger(c, "minutes");
+                            bot.setAutoCareMinutes(m);
+                            bot.botBrain().say(m == 0 ? "Auto-care off." : "I'll check on your machines every " + m + " minutes when I'm free.");
+                        })))));
+    }
+
+    private interface BotAction { void run(BuilderBotEntity bot, ServerPlayer player); }
+
+    private static int withBot(CommandContext<CommandSourceStack> c, BotAction action) throws CommandSyntaxException {
+        ServerPlayer player = c.getSource().getPlayerOrException();
+        BuilderBotEntity bot = nearestBot(c.getSource(), player);
+        if (bot == null) return 0;
+        if (bot.getOwner() == null) bot.setOwner(player.getUUID()); // an ownerless bot belongs to whoever uses it first
+        bot.botBrain().setBoss(player.getUUID()); // replies go to whoever is asking
+        action.run(bot, player);
+        return 1;
+    }
+
+    @Nullable
+    private static BlockPos lookedAt(ServerPlayer p) {
+        HitResult hit = p.pick(8.0D, 0.0F, false);
+        return hit instanceof BlockHitResult bhr && hit.getType() == HitResult.Type.BLOCK ? bhr.getBlockPos() : null;
+    }
+
+    private static void farmAdd(BuilderBotEntity bot, ServerPlayer p, String name) {
+        BlockPos pos = lookedAt(p);
+        if (pos == null || WorldScan.handler(p.serverLevel(), pos, null) == null) {
+            bot.botBrain().say("Look at the farm's collection chest, barrel or hopper while you say that.");
+            return;
+        }
+        List<BlockPos> list = bot.getFarms().computeIfAbsent(name.toLowerCase(), k -> new java.util.ArrayList<>());
+        if (!list.contains(pos)) list.add(pos.immutable());
+        bot.botBrain().say("Added the container at " + pos.toShortString() + " to the " + name + " farm (" + list.size() + " total).");
+    }
+
+    private static void learn(BuilderBotEntity bot, ServerPlayer p, String name, int radius) {
+        BlockPos center = lookedAt(p);
+        if (center == null) center = p.blockPosition();
+        bot.botBrain().start(new LearnTask(name, center, radius), p);
+    }
+
+    private static final SuggestionProvider<CommandSourceStack> PLACES = (ctx, sb) -> {
+        BuilderBotEntity bot = quietBot(ctx.getSource());
+        List<String> names = new java.util.ArrayList<>(List.of("here", "chest", "storage"));
+        if (bot != null) bot.getZones().forEach(z -> names.add(z.name()));
+        return SharedSuggestionProvider.suggest(names, sb);
+    };
+
+    /** The storage area the player is standing in, or looking at. */
+    @Nullable
+    private static com.builderbot.brain.Storage.Zone zoneAt(BuilderBotEntity bot, ServerPlayer p) {
+        BlockPos look = lookedAt(p);
+        for (com.builderbot.brain.Storage.Zone z : bot.getZones()) {
+            if (z.contains(p.blockPosition()) || (look != null && z.contains(look))) return z;
+        }
+        return null;
+    }
+
+    /**
+     * Which chests a word means: an area's name, "here"/"this" (the area you're in, or the chest you're
+     * looking at), "chest" (the chest you're looking at), or "storage" (every approved chest).
+     */
+    private static List<BlockPos> chestsFor(BuilderBotEntity bot, ServerPlayer p, String ref, String[] label) {
+        String r = ref.toLowerCase();
+        ServerLevel l = p.serverLevel();
+        BlockPos look = lookedAt(p);
+        boolean lookingAtChest = look != null && WorldScan.handler(l, look, null) != null;
+        if (r.equals("chest") || ((r.equals("this") || r.equals("it")) && lookingAtChest)) {
+            label[0] = "that chest";
+            return lookingAtChest && com.builderbot.brain.Storage.isAllowed(l, look, com.builderbot.brain.Storage.allowed(bot))
+                    ? List.of(look.immutable()) : List.of();
+        }
+        if (r.equals("here") || r.equals("this") || r.equals("these")) {
+            com.builderbot.brain.Storage.Zone z = zoneAt(bot, p);
+            if (z != null) { label[0] = "'" + z.name() + "'"; return new java.util.ArrayList<>(com.builderbot.brain.Storage.zoneContainers(l, List.of(z))); }
+            if (lookingAtChest && com.builderbot.brain.Storage.isAllowed(l, look, com.builderbot.brain.Storage.allowed(bot))) {
+                label[0] = "that chest";
+                return List.of(look.immutable());
+            }
+            label[0] = "here";
+            return List.of();
+        }
+        if (r.equals("storage") || r.equals("all")) {
+            label[0] = "storage";
+            return com.builderbot.brain.Storage.containers(bot.botBrain());
+        }
+        for (com.builderbot.brain.Storage.Zone z : bot.getZones()) {
+            if (z.name().equalsIgnoreCase(r)) {
+                label[0] = "'" + z.name() + "'";
+                return new java.util.ArrayList<>(com.builderbot.brain.Storage.zoneContainers(l, List.of(z)));
+            }
+        }
+        label[0] = "'" + ref + "'";
+        return List.of();
+    }
+
+    private static void move(BuilderBotEntity bot, ServerPlayer p, String from, String to, @Nullable Item item) {
+        String[] fl = {""}, tl = {""};
+        List<BlockPos> src = chestsFor(bot, p, from, fl), dst = chestsFor(bot, p, to, tl);
+        if (src.isEmpty()) { bot.botBrain().say("I don't know where " + fl[0] + " is. Name your areas with \"call this area <name>\"."); return; }
+        if (dst.isEmpty()) { bot.botBrain().say("I don't know where " + tl[0] + " is. Name your areas with \"call this area <name>\"."); return; }
+        bot.botBrain().start(new com.builderbot.brain.MoveTask(src, fl[0], dst, tl[0], item), p);
+        bot.botBrain().say("Moving " + (item == null ? "everything" : BotBrain.name(item)) + " from " + fl[0] + " to " + tl[0] + ".");
+    }
+
+    private static void fill(BuilderBotEntity bot, ServerPlayer p, String where) {
+        String[] label = {""};
+        List<BlockPos> targets = chestsFor(bot, p, where, label);
+        if (targets.isEmpty()) { bot.botBrain().say("Look at an approved chest (or stand in a storage area) and say \"fill this\"."); return; }
+        bot.botBrain().start(new com.builderbot.brain.FillTask(targets, label[0]), p);
+    }
+
+    /** Approve every chest and barrel within a radius of the player (your storage room). */
+    private static void chestArea(BuilderBotEntity bot, ServerPlayer p, int r) {
+        int added = 0;
+        BlockPos c = p.blockPosition();
+        for (BlockPos q : BlockPos.betweenClosed(c.offset(-r, -r, -r), c.offset(r, r, r))) {
+            net.minecraft.world.level.block.entity.BlockEntity be = p.serverLevel().getBlockEntity(q);
+            if (!(be instanceof net.minecraft.world.level.block.entity.ChestBlockEntity
+                    || be instanceof net.minecraft.world.level.block.entity.BarrelBlockEntity)) continue;
+            BlockPos im = q.immutable();
+            if (!bot.getChests().contains(im)) { bot.getChests().add(im); added++; }
+        }
+        bot.botBrain().say(added == 0 ? "I didn't find any new chests or barrels within " + r + " blocks of you."
+                : "Approved " + added + " chests/barrels around you. I'll only use approved chests.");
+    }
+
+    private static final List<String> ANIMAL_LIST = List.of("cow", "sheep", "pig", "chicken", "rabbit", "goat");
+    private static final SuggestionProvider<CommandSourceStack> ANIMALS = (ctx, b) -> SharedSuggestionProvider.suggest(ANIMAL_LIST, b);
+    private static final java.util.Map<String, net.minecraft.world.item.Item> CROP_SEEDS = java.util.Map.of(
+            "wheat", net.minecraft.world.item.Items.WHEAT_SEEDS, "carrot", net.minecraft.world.item.Items.CARROT,
+            "potato", net.minecraft.world.item.Items.POTATO, "beetroot", net.minecraft.world.item.Items.BEETROOT_SEEDS);
+    private static final SuggestionProvider<CommandSourceStack> CROPS = (ctx, b) -> SharedSuggestionProvider.suggest(CROP_SEEDS.keySet(), b);
+
+    private static void ranch(BuilderBotEntity bot, ServerPlayer p, String animal, int keep) {
+        String a = animal.toLowerCase().replaceAll("s$", "");
+        if (a.equals("shee")) a = "sheep";
+        net.minecraft.resources.ResourceLocation id = net.minecraft.resources.ResourceLocation.tryParse(a.contains(":") ? a : "minecraft:" + a);
+        net.minecraft.world.entity.EntityType<?> type = id == null ? null : net.minecraftforge.registries.ForgeRegistries.ENTITY_TYPES.getValue(id);
+        if (type == null || type == net.minecraft.world.entity.EntityType.PIG && !a.equals("pig")) {
+            bot.botBrain().say("I don't know an animal called " + animal + ". Try cow, sheep, pig, chicken, rabbit or goat.");
+            return;
+        }
+        BlockPos look = lookedAt(p);
+        bot.botBrain().start(new RanchTask(a, type, keep, look != null ? look : p.blockPosition().below()), p);
+    }
+
+    private static void cropFarm(BuilderBotEntity bot, ServerPlayer p, String crop) {
+        String c = crop.toLowerCase().replaceAll("(es|s)$", "");
+        net.minecraft.world.item.Item seed = CROP_SEEDS.get(c);
+        if (seed == null) { // modded crops: an item whose block is a crop
+            net.minecraft.resources.ResourceLocation id = net.minecraft.resources.ResourceLocation.tryParse(crop.contains(":") ? crop : "minecraft:" + crop);
+            net.minecraft.world.item.Item it = id == null ? null : net.minecraftforge.registries.ForgeRegistries.ITEMS.getValue(id);
+            if (it instanceof net.minecraft.world.item.BlockItem bi && bi.getBlock() instanceof net.minecraft.world.level.block.CropBlock) seed = it;
+        }
+        if (seed == null) { bot.botBrain().say("I can plant wheat, carrots, potatoes or beetroot (or a modded seed by its id)."); return; }
+        BlockPos look = lookedAt(p);
+        bot.botBrain().start(new CropFarmTask(c, seed, look != null ? look : p.blockPosition().below()), p);
+    }
+
+    private static void food(BuilderBotEntity bot, ServerPlayer p, int count) {
+        net.minecraft.world.item.Item it = Pantry.pick(bot.botBrain());
+        if (it == null) { bot.botBrain().say("There's no food in storage and nothing I can cook right now. A crop farm or ranch would fix that!"); return; }
+        bot.botBrain().start(new FetchTask(it, count, false), p);
+        bot.botBrain().say("Bringing you " + count + " " + BotBrain.name(it) + ".");
+    }
+
+    /** Build a working duplicate of a learned machine where the player is looking (or standing). */
+    private static void copy(BuilderBotEntity bot, ServerPlayer p, String name, int degrees) {
+        LearnedMachine m = bot.getMachines().get(name.toLowerCase());
+        if (m == null) { bot.botBrain().say("I don't know a machine called " + name + ". Look at it and say \"learn " + name + "\" first."); return; }
+        BlockPos look = lookedAt(p);
+        BlockPos anchor = look != null ? look.above() : p.blockPosition();
+        List<BuildTask.Placement> blocks = Blueprints.copyAt(m, anchor, rotation(degrees));
+        bot.botBrain().start(new BuildTask("a copy of " + m.name(), blocks, bot.botBrain()), p);
+        bot.botBrain().say("Building a copy of '" + m.name() + "' here (" + blocks.size() + " blocks). I'll gather and craft what I need.");
+    }
+
+    private static void maintain(BuilderBotEntity bot, ServerPlayer p, @Nullable String name) {
+        List<LearnedMachine> list = new java.util.ArrayList<>();
+        if (name == null) list.addAll(bot.getMachines().values());
+        else if (bot.getMachines().containsKey(name.toLowerCase())) list.add(bot.getMachines().get(name.toLowerCase()));
+        if (list.isEmpty()) {
+            bot.botBrain().say(name == null ? "I haven't learned any machines yet. Look at one and say \"learn <name>\"."
+                    : "I don't know a machine called " + name + ".");
+            return;
+        }
+        bot.botBrain().start(new MaintainTask(list, false, true), p);
+    }
+
+    // ------------------------------------------------------------------ commands
+
+    private static int build(CommandContext<CommandSourceStack> c, int degrees) throws CommandSyntaxException {
+        ServerPlayer player = c.getSource().getPlayerOrException();
+        BuilderBotEntity bot = nearestBot(c.getSource(), player);
+        if (bot == null) return 0;
+        String name = StringArgumentType.getString(c, "schematic");
+        Path file = Schematics.resolve(name, player.getGameProfile().getName());
+        if (file == null) {
+            c.getSource().sendFailure(Component.literal("No schematic called '" + name + "' in your schematics folder. Try /bot schematics"));
+            return 0;
+        }
+        return startBuild(bot, player, file, player.blockPosition(), rotation(degrees), Mirror.NONE) ? 1 : 0;
+    }
+
+    /** Right-clicking the bot with a positioned Create schematic. */
+    public static void buildFromCreateSchematic(BuilderBotEntity bot, ServerPlayer player, ItemStack schematic) {
+        CompoundTag tag = schematic.getTag();
+        if (tag == null || !tag.getBoolean("Deployed")) {
+            player.sendSystemMessage(Component.literal("[Builder Bot] Place the schematic in the world first (use it on the ground), then give it to me."));
+            return;
+        }
+        String file = tag.getString("File");
+        String owner = tag.getString("Owner");
+        BlockPos anchor = NbtUtils.readBlockPos(tag.getCompound("Anchor"));
+        Rotation rot = Rotation.NONE;
+        Mirror mir = Mirror.NONE;
+        try { rot = Rotation.valueOf(tag.getString("Rotation")); } catch (Exception ignored) { }
+        try { mir = Mirror.valueOf(tag.getString("Mirror")); } catch (Exception ignored) { }
+        Path path = Schematics.resolve(file, owner.isEmpty() ? null : owner);
+        if (path == null) {
+            player.sendSystemMessage(Component.literal("[Builder Bot] I can't find the file " + file + " in the schematics folder."));
+            return;
+        }
+        startBuild(bot, player, path, anchor, rot, mir);
+    }
+
+    private static boolean startBuild(BuilderBotEntity bot, ServerPlayer player, Path file, BlockPos anchor, Rotation rot, Mirror mir) {
+        List<BuildTask.Placement> placements;
+        try {
+            placements = Schematics.load(file, anchor, rot, mir);
+        } catch (Exception e) {
+            player.sendSystemMessage(Component.literal("[Builder Bot] Couldn't read that schematic: " + e.getMessage()));
+            return false;
+        }
+        if (placements.isEmpty()) {
+            player.sendSystemMessage(Component.literal("[Builder Bot] That schematic is empty."));
+            return false;
+        }
+        BotBrain brain = bot.botBrain();
+        String name = file.getFileName().toString();
+        brain.start(new BuildTask(name, placements, brain), player);
+        BlockPos min = placements.stream().map(BuildTask.Placement::pos).reduce(BotCommands::min).orElse(anchor);
+        BlockPos max = placements.stream().map(BuildTask.Placement::pos).reduce(BotCommands::max).orElse(anchor);
+        brain.setBuildArea(min, max);
+        long solid = placements.stream().filter(p -> !p.state().isAir()).count();
+        brain.say("Building " + name + ": " + solid + " blocks from " + min.toShortString() + " to " + max.toShortString() + ".");
+        return true;
+    }
+
+    private static int get(CommandContext<CommandSourceStack> c, int count, boolean mineOnly) throws CommandSyntaxException {
+        ServerPlayer player = c.getSource().getPlayerOrException();
+        BuilderBotEntity bot = nearestBot(c.getSource(), player);
+        if (bot == null) return 0;
+        Item item = ItemArgument.getItem(c, "item").getItem();
+        BotBrain brain = bot.botBrain();
+        int target = brain.count(item) + count;
+        Task t = mineOnly ? new GatherTask(item, target) : new ObtainTask(item, target);
+        brain.start(t, player);
+        brain.say((mineOnly ? "Mining for " : "Getting ") + count + " " + BotBrain.name(item) + ".");
+        return 1;
+    }
+
+    /** Get an exact amount and bring it to the player. {@code mineOnly} = go on a mining expedition for it. */
+    private static int fetch(CommandContext<CommandSourceStack> c, int count, boolean mineOnly) throws CommandSyntaxException {
+        ServerPlayer player = c.getSource().getPlayerOrException();
+        BuilderBotEntity bot = nearestBot(c.getSource(), player);
+        if (bot == null) return 0;
+        Item item = ItemArgument.getItem(c, "item").getItem();
+        BotBrain brain = bot.botBrain();
+        brain.start(new FetchTask(item, count, mineOnly), player);
+        brain.say("On it: " + count + " " + BotBrain.name(item) + " coming up. (/bot status to follow along)");
+        return 1;
+    }
+
+    private static int come(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        ServerPlayer player = c.getSource().getPlayerOrException();
+        BuilderBotEntity bot = nearestBot(c.getSource(), player);
+        if (bot == null) return 0;
+        bot.botBrain().start(new GoToTask(player.blockPosition()), player);
+        return 1;
+    }
+
+    private static int stop(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        ServerPlayer player = c.getSource().getPlayerOrException();
+        BuilderBotEntity bot = nearestBot(c.getSource(), player);
+        if (bot == null) return 0;
+        bot.botBrain().stop();
+        bot.botBrain().setBoss(player.getUUID());
+        bot.botBrain().say("Stopped.");
+        return 1;
+    }
+
+    private static int status(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        ServerPlayer player = c.getSource().getPlayerOrException();
+        BuilderBotEntity bot = nearestBot(c.getSource(), player);
+        if (bot == null) return 0;
+        String s = bot.botBrain().status();
+        c.getSource().sendSuccess(() -> BotBrain.tagged(bot.getName().getString(), s), false);
+        return 1;
+    }
+
+    private static int listSchematics(CommandContext<CommandSourceStack> c) {
+        List<String> l = Schematics.list();
+        String msg = l.isEmpty()
+                ? "No schematics yet. Save some with Create's Schematic and Quill (they go to " + Schematics.root() + ")"
+                : "Schematics: " + String.join(", ", l);
+        c.getSource().sendSuccess(() -> Component.literal(msg), false);
+        return l.size();
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    /** The bot a command is for: the one the phone is linked to (sent by the phone, or a remote in hand), else the nearest. */
+    @Nullable
+    private static BuilderBotEntity nearestBot(CommandSourceStack src, ServerPlayer player) {
+        UUID linked = REMOTE_TARGET.get();
+        if (linked == null) linked = BotRemoteItem.linked(player.getMainHandItem());
+        if (linked == null) linked = BotRemoteItem.linked(player.getOffhandItem());
+        if (linked != null) {
+            for (ServerLevel l : player.getServer().getAllLevels()) {
+                if (l.getEntity(linked) instanceof BuilderBotEntity b && b.isAlive()) {
+                    if (b.canControl(player)) return b;
+                    src.sendFailure(Component.literal("That bot belongs to someone else."));
+                    return null;
+                }
+            }
+            src.sendFailure(Component.literal("Your linked bot isn't loaded right now (it's probably far away in unloaded chunks)."));
+            return null;
+        }
+        BuilderBotEntity bot = quietNearest(player);
+        if (bot == null) src.sendFailure(Component.literal("No Builder Bot within 64 blocks. Craft one and place it, or hold its remote."));
+        return bot;
+    }
+
+    @Nullable
+    private static BuilderBotEntity quietBot(CommandSourceStack src) {
+        return src.getEntity() instanceof ServerPlayer p ? quietNearest(p) : null;
+    }
+
+    /** Nearest bot this player is allowed to control (other players' bots are ignored). */
+    @Nullable
+    private static BuilderBotEntity quietNearest(ServerPlayer player) {
+        return player.serverLevel()
+                .getEntitiesOfClass(BuilderBotEntity.class, player.getBoundingBox().inflate(64), b -> b.canControl(player))
+                .stream().min(Comparator.comparingDouble(player::distanceToSqr)).orElse(null);
+    }
+
+    private static Rotation rotation(int degrees) {
+        return switch (degrees) {
+            case 90 -> Rotation.CLOCKWISE_90;
+            case 180 -> Rotation.CLOCKWISE_180;
+            case 270 -> Rotation.COUNTERCLOCKWISE_90;
+            default -> Rotation.NONE;
+        };
+    }
+
+    private static BlockPos min(BlockPos a, BlockPos b) {
+        return new BlockPos(Math.min(a.getX(), b.getX()), Math.min(a.getY(), b.getY()), Math.min(a.getZ(), b.getZ()));
+    }
+
+    private static BlockPos max(BlockPos a, BlockPos b) {
+        return new BlockPos(Math.max(a.getX(), b.getX()), Math.max(a.getY(), b.getY()), Math.max(a.getZ(), b.getZ()));
+    }
+
+    private BotCommands() {}
+}

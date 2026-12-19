@@ -1,0 +1,452 @@
+package com.builderbot;
+
+import com.builderbot.brain.BotBrain;
+import com.builderbot.brain.LearnedMachine;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.world.DifficultyInstance;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageTypes;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.MobSpawnType;
+import net.minecraft.world.entity.PathfinderMob;
+import net.minecraft.world.entity.SpawnGroupData;
+import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.goal.FloatGoal;
+import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
+import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.ServerLevelAccessor;
+import net.minecraftforge.registries.ForgeRegistries;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+public class BuilderBotEntity extends PathfinderMob {
+    private final SimpleContainer inventory = new SimpleContainer(27);
+    private BotBrain botBrain = new BotBrain(this);
+
+    private UUID owner;
+    private BlockPos home;
+    private ResourceKey<Level> homeDim = Level.OVERWORLD;
+    private BlockPos pendingGrave;          // set when knocked out; handled next tick
+    private ResourceKey<Level> pendingGraveDim;
+    private boolean pendingWakeUp;
+    private final Map<String, List<BlockPos>> farms = new LinkedHashMap<>();
+    private int autoCollectMinutes;
+    public long lastAutoCollect;
+    private final Map<String, LearnedMachine> machines = new LinkedHashMap<>();
+    private final Map<String, LearnedMachine> previousMachines = new LinkedHashMap<>(); // backups for "undo"
+    private int autoCareMinutes;
+    public long lastAutoCare;
+    private final Map<String, com.builderbot.brain.Fields.Ranch> ranches = new LinkedHashMap<>();
+    private final Map<String, com.builderbot.brain.Fields.CropFarm> cropFarms = new LinkedHashMap<>();
+    private final List<BlockPos> armory = new ArrayList<>();
+    private final List<BlockPos> chests = new ArrayList<>(); // the only storage it may use
+    private final Map<UUID, String> trusted = new LinkedHashMap<>(); // other players it also listens to
+    private final List<com.builderbot.brain.Storage.Zone> zones = new ArrayList<>(); // storage areas drawn with the remote
+    private int autoFarmMinutes;
+    public long lastAutoFarm;
+    private boolean autoFood = true;
+    public long lastAutoFood;
+
+    public BuilderBotEntity(EntityType<? extends PathfinderMob> type, Level level) {
+        super(type, level);
+        setPersistenceRequired();
+        setDropChance(EquipmentSlot.MAINHAND, 0.0F); // the held item is only a display copy
+    }
+
+    public static AttributeSupplier.Builder createAttributes() {
+        return Mob.createMobAttributes()
+                .add(Attributes.MAX_HEALTH, 40.0D)
+                .add(Attributes.MOVEMENT_SPEED, 0.3D)
+                .add(Attributes.FOLLOW_RANGE, 64.0D)
+                .add(Attributes.ATTACK_DAMAGE, 3.0D)
+                .add(Attributes.ARMOR, 10.0D)
+                .add(Attributes.ARMOR_TOUGHNESS, 4.0D);
+    }
+
+    @Override
+    protected void registerGoals() {
+        goalSelector.addGoal(0, new FloatGoal(this));
+        goalSelector.addGoal(8, new LookAtPlayerGoal(this, Player.class, 8.0F));
+        goalSelector.addGoal(9, new RandomLookAroundGoal(this));
+    }
+
+    // ------------------------------------------------------------------ accessors
+
+    public SimpleContainer getInventory() { return inventory; }
+    public BotBrain botBrain() { return botBrain; }
+    @Nullable public UUID getOwner() { return owner; }
+    public void setOwner(UUID owner) { this.owner = owner; }
+    public BlockPos getHome() { return home != null ? home : blockPosition(); }
+    public void setHome(BlockPos home) { this.home = home.immutable(); this.homeDim = level().dimension(); }
+    public ResourceKey<Level> getHomeDim() { return homeDim; }
+    public Map<String, List<BlockPos>> getFarms() { return farms; }
+    public int getAutoCollectMinutes() { return autoCollectMinutes; }
+    public void setAutoCollectMinutes(int m) { autoCollectMinutes = Math.max(0, m); }
+    public Map<String, LearnedMachine> getMachines() { return machines; }
+    public Map<String, LearnedMachine> getPreviousMachines() { return previousMachines; }
+    public Map<String, com.builderbot.brain.Fields.Ranch> getRanches() { return ranches; }
+    public Map<String, com.builderbot.brain.Fields.CropFarm> getCropFarms() { return cropFarms; }
+    public List<BlockPos> getArmory() { return armory; }
+    public List<BlockPos> getChests() { return chests; }
+    public List<com.builderbot.brain.Storage.Zone> getZones() { return zones; }
+
+    public Map<UUID, String> getTrusted() { return trusted; }
+
+    /** The owner, players the owner trusts, and server ops can give orders. A bot with no owner yet belongs to whoever uses it first. */
+    public boolean canControl(Player p) {
+        return owner == null || owner.equals(p.getUUID()) || trusted.containsKey(p.getUUID()) || p.hasPermissions(2);
+    }
+
+    /** Only the owner (or an op) decides who else it listens to. */
+    public boolean isOwner(Player p) {
+        return owner == null || owner.equals(p.getUUID()) || p.hasPermissions(2);
+    }
+    public int getAutoFarmMinutes() { return autoFarmMinutes; }
+    public void setAutoFarmMinutes(int m) { autoFarmMinutes = Math.max(0, m); }
+    public boolean isAutoFood() { return autoFood; }
+    public void setAutoFood(boolean on) { autoFood = on; }
+    public int getAutoCareMinutes() { return autoCareMinutes; }
+    public void setAutoCareMinutes(int m) { autoCareMinutes = Math.max(0, m); }
+
+    // ------------------------------------------------------------------ behaviour
+
+    /** Placed from the spawn item: remember home, and give the player a phone linked to this bot. */
+    @Override
+    public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance difficulty, MobSpawnType reason,
+                                        @Nullable SpawnGroupData data, @Nullable CompoundTag tag) {
+        SpawnGroupData result = super.finalizeSpawn(level, difficulty, reason, data, tag);
+        home = blockPosition();
+        homeDim = level().dimension();
+        if (reason == MobSpawnType.SPAWN_EGG) {
+            Player p = level().getNearestPlayer(this, 8.0D);
+            if (p != null) {
+                owner = p.getUUID();
+                ItemStack remote = new ItemStack(BuilderBotMod.REMOTE.get());
+                BotRemoteItem.link(remote, this);
+                if (!p.getInventory().add(remote)) p.drop(remote, false);
+                p.sendSystemMessage(Component.literal("[Builder Bot] Here's my remote! Right-click with it to give me orders."));
+            }
+        }
+        return result;
+    }
+
+    @Override
+    protected void customServerAiStep() {
+        super.customServerAiStep();
+        if (tickCount % 40 == 0 && getHealth() < getMaxHealth()) heal(1.0F); // slow self-repair
+        if (tickCount % 10 == 0) showAreas();
+        if (pendingWakeUp) {
+            wakeUpAtHome();
+            return;
+        }
+        botBrain.tick();
+    }
+
+    @Override
+    protected InteractionResult mobInteract(Player player, InteractionHand hand) {
+        ItemStack held = player.getItemInHand(hand);
+        ResourceLocation id = ForgeRegistries.ITEMS.getKey(held.getItem());
+        boolean client = level().isClientSide;
+        if (!client && !canControl(player)) {
+            player.sendSystemMessage(Component.literal("[" + getName().getString() + "] Sorry, I only take orders from my owner and the people they trust."));
+            return InteractionResult.FAIL;
+        }
+
+        // Remote: link it to this bot
+        if (held.is(BuilderBotMod.REMOTE.get())) {
+            if (!client) {
+                BotRemoteItem.link(held, this);
+                if (owner == null) owner = player.getUUID();
+                player.sendSystemMessage(Component.literal("[Builder Bot] Remote linked to me."));
+            }
+            return InteractionResult.sidedSuccess(client);
+        }
+
+        // Hand the bot a placed (deployed) Create schematic and it builds it right where you positioned it.
+        if (id != null && id.toString().equals("create:schematic") && held.hasTag()) {
+            if (!client && player instanceof ServerPlayer sp) {
+                BotCommands.buildFromCreateSchematic(this, sp, held);
+            }
+            return InteractionResult.sidedSuccess(client);
+        }
+
+        if (!client) {
+            player.openMenu(new SimpleMenuProvider(
+                    (id2, playerInv, p) -> ChestMenu.threeRows(id2, playerInv, inventory),
+                    getDisplayName()));
+        }
+        return InteractionResult.sidedSuccess(client);
+    }
+
+    private static final net.minecraft.core.particles.DustParticleOptions ORANGE =
+            new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(1.0F, 0.64F, 0.23F), 1.0F);
+    private static final net.minecraft.core.particles.DustParticleOptions BLUE =
+            new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(0.3F, 0.8F, 1.0F), 1.0F);
+
+    /** While the owner holds this bot's remote: draw the storage areas (and the one being dragged out). */
+    private void showAreas() {
+        if (owner == null || !(level() instanceof net.minecraft.server.level.ServerLevel sl)) return;
+        ServerPlayer p = sl.getServer().getPlayerList().getPlayer(owner);
+        if (p == null || p.level() != level()) return;
+        ItemStack remote = BotRemoteItem.linked(p.getMainHandItem()) != null ? p.getMainHandItem() : p.getOffhandItem();
+        if (!getUUID().equals(BotRemoteItem.linked(remote))) return;
+        for (com.builderbot.brain.Storage.Zone z : zones) outline(sl, p, z.min(), z.max(), ORANGE);
+        BlockPos c1 = BotRemoteItem.corner(remote);
+        if (c1 != null) {
+            net.minecraft.world.phys.HitResult hit = p.pick(24.0D, 0.0F, false);
+            BlockPos to = hit instanceof net.minecraft.world.phys.BlockHitResult bhr && hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK
+                    ? bhr.getBlockPos() : c1;
+            com.builderbot.brain.Storage.Zone z = com.builderbot.brain.Storage.Zone.of("", c1, to);
+            outline(sl, p, z.min(), z.max(), BLUE);
+        }
+    }
+
+    private static void outline(net.minecraft.server.level.ServerLevel l, ServerPlayer p, BlockPos min, BlockPos max, net.minecraft.core.particles.ParticleOptions dust) {
+        double x0 = min.getX(), y0 = min.getY(), z0 = min.getZ(), x1 = max.getX() + 1, y1 = max.getY() + 1, z1 = max.getZ() + 1;
+        double step = Math.max(0.5, Math.max(x1 - x0, Math.max(y1 - y0, z1 - z0)) / 48.0);
+        double[][] ends = {{x0, y0, z0, x1, y0, z0}, {x0, y1, z0, x1, y1, z0}, {x0, y0, z1, x1, y0, z1}, {x0, y1, z1, x1, y1, z1},
+                {x0, y0, z0, x0, y1, z0}, {x1, y0, z0, x1, y1, z0}, {x0, y0, z1, x0, y1, z1}, {x1, y0, z1, x1, y1, z1},
+                {x0, y0, z0, x0, y0, z1}, {x1, y0, z0, x1, y0, z1}, {x0, y1, z0, x0, y1, z1}, {x1, y1, z0, x1, y1, z1}};
+        for (double[] e : ends) {
+            double len = Math.sqrt((e[3] - e[0]) * (e[3] - e[0]) + (e[4] - e[1]) * (e[4] - e[1]) + (e[5] - e[2]) * (e[5] - e[2]));
+            for (double d = 0; d <= len; d += step) {
+                double t = len == 0 ? 0 : d / len;
+                l.sendParticles(p, dust, true, e[0] + (e[3] - e[0]) * t, e[1] + (e[4] - e[1]) * t, e[2] + (e[5] - e[2]) * t, 1, 0, 0, 0, 0);
+            }
+        }
+    }
+
+    /** Going through a portal makes a new copy of the entity: hand the brain (and its job) over to it. */
+    @Override
+    public void restoreFrom(Entity old) {
+        super.restoreFrom(old);
+        if (old instanceof BuilderBotEntity o) {
+            this.botBrain = o.botBrain;
+            this.botBrain.rebind(this);
+        }
+    }
+
+    @Override
+    public void remove(RemovalReason reason) {
+        if (reason.shouldDestroy() && !level().isClientSide) botBrain.releaseChunks();
+        super.remove(reason);
+    }
+
+    /**
+     * Instead of dying to mobs, lava or the void, the bot gets "knocked out": it leaves its stuff in a
+     * grave, wakes up at home, and goes back for it. Only a player (or /kill) can really kill it.
+     */
+    @Override
+    public void die(DamageSource source) {
+        boolean realDeath = source.getEntity() instanceof Player || source.is(DamageTypes.GENERIC_KILL);
+        if (level().isClientSide || realDeath) {
+            super.die(source);
+            return;
+        }
+        setHealth(getMaxHealth());
+        clearFire();
+        removeAllEffects();
+        setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+        fallDistance = 0;
+        if (pendingWakeUp) return; // already knocked out this tick (e.g. still in the void)
+        if (botBrain.boss() == null && owner != null) botBrain.setBoss(owner);
+        pendingGrave = placeGrave();
+        pendingGraveDim = level().dimension();
+        pendingWakeUp = true;
+        botBrain.say("Ouch! I got knocked out (" + source.getLocalizedDeathMessage(this).getString().replace(getName().getString() + " ", "")
+                + ")." + (pendingGrave != null ? " My stuff is in a grave at " + pendingGrave.toShortString() + ". I'll go back for it." : ""));
+    }
+
+    @Nullable
+    private BlockPos placeGrave() {
+        java.util.List<ItemStack> stacks = new java.util.ArrayList<>();
+        for (int i = 0; i < inventory.getContainerSize(); i++) {
+            ItemStack s = inventory.removeItemNoUpdate(i);
+            if (!s.isEmpty()) stacks.add(s);
+        }
+        if (stacks.isEmpty()) return null;
+        Level l = level();
+        BlockPos p = blockPosition();
+        int y = Math.max(l.getMinBuildHeight() + 1, Math.min(p.getY(), l.getMaxBuildHeight() - 2));
+        p = new BlockPos(p.getX(), y, p.getZ());
+        for (int i = 0; i < 24; i++) { // find a spot that isn't solid (lava and water are fine to replace)
+            net.minecraft.world.level.block.state.BlockState st = l.getBlockState(p);
+            if (st.isAir() || st.canBeReplaced() || !st.getFluidState().isEmpty()) break;
+            p = p.above();
+        }
+        l.setBlock(p, BuilderBotMod.GRAVE.get().defaultBlockState(), 3);
+        if (l.getBlockEntity(p) instanceof GraveBlockEntity g) g.store(stacks);
+        return p;
+    }
+
+    private void wakeUpAtHome() {
+        pendingWakeUp = false;
+        botBrain.stop();
+        BlockPos h = getHome();
+        net.minecraft.world.phys.Vec3 to = net.minecraft.world.phys.Vec3.atBottomCenterOf(h);
+        BotBrain brain = botBrain;
+        BlockPos grave = pendingGrave;
+        ResourceKey<Level> graveDim = pendingGraveDim;
+        if (level().dimension() != homeDim && getServer() != null && getServer().getLevel(homeDim) != null) {
+            changeDimension(getServer().getLevel(homeDim), new com.builderbot.brain.HopTeleporter(to));
+        } else {
+            teleportTo(to.x, to.y, to.z);
+        }
+        if (grave != null) brain.start(new com.builderbot.brain.RecoverGraveTask(grave, graveDim), owner);
+    }
+
+    @Override
+    public boolean hurt(DamageSource source, float amount) {
+        if (source.is(DamageTypeTags.IS_FALL) || source.is(DamageTypes.IN_WALL) || source.is(DamageTypes.DROWN)) {
+            return false;
+        }
+        return super.hurt(source, amount);
+    }
+
+    @Override
+    public boolean removeWhenFarAway(double distanceToClosestPlayer) {
+        return false;
+    }
+
+    @Override
+    protected void dropCustomDeathLoot(DamageSource source, int looting, boolean recentlyHit) {
+        super.dropCustomDeathLoot(source, looting, recentlyHit);
+        for (int i = 0; i < inventory.getContainerSize(); i++) {
+            ItemStack s = inventory.removeItemNoUpdate(i);
+            if (!s.isEmpty()) spawnAtLocation(s);
+        }
+    }
+
+    // ------------------------------------------------------------------ saving
+
+    @Override
+    public void addAdditionalSaveData(CompoundTag tag) {
+        super.addAdditionalSaveData(tag);
+        tag.put("BotInventory", inventory.createTag());
+        if (owner != null) tag.putUUID("Owner", owner);
+        if (home != null) tag.putLong("Home", home.asLong());
+        tag.putString("HomeDim", homeDim.location().toString());
+        tag.putInt("AutoCollect", autoCollectMinutes);
+        CompoundTag f = new CompoundTag();
+        farms.forEach((name, list) -> f.putLongArray(name, list.stream().mapToLong(BlockPos::asLong).toArray()));
+        tag.put("Farms", f);
+        tag.putInt("AutoCare", autoCareMinutes);
+        ListTag ml = new ListTag();
+        machines.values().forEach(m -> ml.add(m.save()));
+        tag.put("Machines", ml);
+        ListTag pl = new ListTag();
+        previousMachines.values().forEach(m -> pl.add(m.save()));
+        tag.put("PreviousMachines", pl);
+        ListTag rl = new ListTag();
+        ranches.values().forEach(r -> rl.add(r.save()));
+        tag.put("Ranches", rl);
+        ListTag cl = new ListTag();
+        cropFarms.values().forEach(c -> cl.add(c.save()));
+        tag.put("CropFarms", cl);
+        tag.putLongArray("Armory", armory.stream().mapToLong(BlockPos::asLong).toArray());
+        tag.putLongArray("Chests", chests.stream().mapToLong(BlockPos::asLong).toArray());
+        ListTag tl = new ListTag();
+        trusted.forEach((id, name) -> { CompoundTag e = new CompoundTag(); e.putUUID("U", id); e.putString("N", name); tl.add(e); });
+        tag.put("Trusted", tl);
+        ListTag zt = new ListTag();
+        for (com.builderbot.brain.Storage.Zone z : zones) {
+            CompoundTag e = new CompoundTag();
+            e.putString("N", z.name());
+            e.putLong("Min", z.min().asLong());
+            e.putLong("Max", z.max().asLong());
+            zt.add(e);
+        }
+        tag.put("Areas", zt);
+        tag.putInt("AutoFarm", autoFarmMinutes);
+        tag.putBoolean("AutoFood", autoFood);
+    }
+
+    @Override
+    public void readAdditionalSaveData(CompoundTag tag) {
+        super.readAdditionalSaveData(tag);
+        if (tag.contains("BotInventory", Tag.TAG_LIST)) {
+            inventory.fromTag(tag.getList("BotInventory", Tag.TAG_COMPOUND));
+        }
+        if (tag.hasUUID("Owner")) owner = tag.getUUID("Owner");
+        if (tag.contains("Home")) home = BlockPos.of(tag.getLong("Home"));
+        if (tag.contains("HomeDim")) homeDim = ResourceKey.create(Registries.DIMENSION, new ResourceLocation(tag.getString("HomeDim")));
+        autoCollectMinutes = tag.getInt("AutoCollect");
+        farms.clear();
+        CompoundTag f = tag.getCompound("Farms");
+        for (String name : f.getAllKeys()) {
+            List<BlockPos> list = new ArrayList<>();
+            for (long l : f.getLongArray(name)) list.add(BlockPos.of(l));
+            farms.put(name, list);
+        }
+        autoCareMinutes = tag.getInt("AutoCare");
+        machines.clear();
+        ListTag ml = tag.getList("Machines", Tag.TAG_COMPOUND);
+        for (int i = 0; i < ml.size(); i++) {
+            LearnedMachine m = LearnedMachine.load(ml.getCompound(i));
+            machines.put(m.name().toLowerCase(), m);
+        }
+        previousMachines.clear();
+        ListTag pl = tag.getList("PreviousMachines", Tag.TAG_COMPOUND);
+        for (int i = 0; i < pl.size(); i++) {
+            LearnedMachine m = LearnedMachine.load(pl.getCompound(i));
+            previousMachines.put(m.name().toLowerCase(), m);
+        }
+        ranches.clear();
+        ListTag rl = tag.getList("Ranches", Tag.TAG_COMPOUND);
+        for (int i = 0; i < rl.size(); i++) {
+            var r = com.builderbot.brain.Fields.Ranch.load(rl.getCompound(i));
+            ranches.put(r.name().toLowerCase(), r);
+        }
+        cropFarms.clear();
+        ListTag cl = tag.getList("CropFarms", Tag.TAG_COMPOUND);
+        for (int i = 0; i < cl.size(); i++) {
+            var c = com.builderbot.brain.Fields.CropFarm.load(cl.getCompound(i));
+            cropFarms.put(c.name().toLowerCase(), c);
+        }
+        armory.clear();
+        for (long l : tag.getLongArray("Armory")) armory.add(BlockPos.of(l));
+        chests.clear();
+        for (long l : tag.getLongArray("Chests")) chests.add(BlockPos.of(l));
+        trusted.clear();
+        ListTag tl = tag.getList("Trusted", Tag.TAG_COMPOUND);
+        for (int i = 0; i < tl.size(); i++) trusted.put(tl.getCompound(i).getUUID("U"), tl.getCompound(i).getString("N"));
+        zones.clear();
+        ListTag zt = tag.getList("Areas", Tag.TAG_COMPOUND);
+        for (int i = 0; i < zt.size(); i++) {
+            CompoundTag e = zt.getCompound(i);
+            zones.add(new com.builderbot.brain.Storage.Zone(e.getString("N"), BlockPos.of(e.getLong("Min")), BlockPos.of(e.getLong("Max"))));
+        }
+        long[] zl = tag.getLongArray("Zones"); // older saves
+        for (int i = 0; i + 1 < zl.length; i += 2) {
+            zones.add(new com.builderbot.brain.Storage.Zone("area" + (zones.size() + 1), BlockPos.of(zl[i]), BlockPos.of(zl[i + 1])));
+        }
+        autoFarmMinutes = tag.getInt("AutoFarm");
+        autoFood = !tag.contains("AutoFood") || tag.getBoolean("AutoFood");
+    }
+}

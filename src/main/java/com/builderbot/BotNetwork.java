@@ -1,0 +1,61 @@
+package com.builderbot;
+
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraftforge.network.NetworkDirection;
+import net.minecraftforge.network.NetworkEvent;
+import net.minecraftforge.network.NetworkRegistry;
+import net.minecraftforge.network.simple.SimpleChannel;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.UUID;
+import java.util.function.Supplier;
+
+/** The phone (buttons or voice) sends "/bot ..." commands to the server through this channel. */
+public final class BotNetwork {
+    private static final String VERSION = "1";
+    public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
+            new ResourceLocation(BuilderBotMod.MODID, "main"), () -> VERSION, VERSION::equals, VERSION::equals);
+
+    public static void register() {
+        CHANNEL.messageBuilder(RunCommand.class, 0, NetworkDirection.PLAY_TO_SERVER)
+                .encoder(RunCommand::encode)
+                .decoder(RunCommand::decode)
+                .consumerMainThread(RunCommand::handle)
+                .add();
+    }
+
+    /** Run "/bot <command>" as the player, aimed at the bot their phone is linked to. */
+    public record RunCommand(String command, @Nullable UUID target) {
+        void encode(FriendlyByteBuf buf) {
+            buf.writeUtf(command, 256);
+            buf.writeBoolean(target != null);
+            if (target != null) buf.writeUUID(target);
+        }
+
+        static RunCommand decode(FriendlyByteBuf buf) {
+            String cmd = buf.readUtf(256);
+            UUID t = buf.readBoolean() ? buf.readUUID() : null;
+            return new RunCommand(cmd, t);
+        }
+
+        void handle(Supplier<NetworkEvent.Context> ctx) {
+            ServerPlayer player = ctx.get().getSender();
+            ctx.get().setPacketHandled(true);
+            if (player == null) return;
+            String cmd = command.trim();
+            if (cmd.startsWith("/")) cmd = cmd.substring(1);
+            if (cmd.startsWith("bot ")) cmd = cmd.substring(4);
+            if (cmd.isEmpty() || cmd.length() > 200) return;
+            BotCommands.REMOTE_TARGET.set(target);
+            try {
+                player.getServer().getCommands().performPrefixedCommand(player.createCommandSourceStack(), "bot " + cmd);
+            } finally {
+                BotCommands.REMOTE_TARGET.remove();
+            }
+        }
+    }
+
+    private BotNetwork() {}
+}

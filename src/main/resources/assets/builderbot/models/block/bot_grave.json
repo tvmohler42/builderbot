@@ -1,0 +1,16 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": { "particle": "builderbot:block/bot_grave", "stone": "builderbot:block/bot_grave" },
+  "elements": [
+    { "from": [1, 0, 1], "to": [15, 2, 15],
+      "faces": {
+        "down":  { "texture": "#stone" }, "up": { "texture": "#stone" },
+        "north": { "texture": "#stone" }, "south": { "texture": "#stone" },
+        "west":  { "texture": "#stone" }, "east":  { "texture": "#stone" } } },
+    { "from": [3, 2, 6], "to": [13, 14, 10],
+      "faces": {
+        "down":  { "texture": "#stone" }, "up": { "texture": "#stone" },
+        "north": { "texture": "#stone" }, "south": { "texture": "#stone" },
+        "west":  { "texture": "#stone" }, "east":  { "texture": "#stone" } } }
+  ]
+}

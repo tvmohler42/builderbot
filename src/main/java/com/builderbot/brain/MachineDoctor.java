@@ -1,0 +1,256 @@
+package com.builderbot.brain;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.Property;
+import net.minecraftforge.common.capabilities.ForgeCapabilities;
+import net.minecraftforge.items.IItemHandler;
+import net.minecraftforge.registries.ForgeRegistries;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+/**
+ * Looks machines over: works out what a contraption is made of and how it runs (learn),
+ * and finds problems (stopped machines, overstressed networks, unfueled blaze burners,
+ * backed-up outputs).
+ */
+public final class MachineDoctor {
+    /** Create machine block -> the recipe types it runs. */
+    static final Map<String, List<String>> MACHINE_TYPES = Map.of(
+            "mechanical_press", List.of("create:pressing", "create:compacting"),
+            "mechanical_mixer", List.of("create:mixing"),
+            "millstone", List.of("create:milling"),
+            "crushing_wheel", List.of("create:crushing"),
+            "mechanical_saw", List.of("create:cutting"),
+            "deployer", List.of("create:deploying"),
+            "encased_fan", List.of("create:splashing", "create:haunting"),
+            "mechanical_crafter", List.of("create:mechanical_crafting"));
+    static final Set<String> MOVING_PARTS = Set.of("mechanical_drill", "mechanical_harvester", "mechanical_plough",
+            "mechanical_pump", "mechanical_arm", "mechanical_bearing", "spout", "item_drain");
+    static final Set<String> POWER = Set.of("water_wheel", "large_water_wheel", "windmill_bearing", "steam_engine",
+            "creative_motor", "hand_crank", "powered_shaft");
+    static final Set<String> MACHINE_HANDLERS = Set.of("create:basin", "create:depot", "create:millstone", "create:crushing_wheel_controller");
+    static final List<String> ALL_PROCESSING = List.of("create:pressing", "create:compacting", "create:mixing", "create:milling",
+            "create:crushing", "create:cutting", "create:deploying");
+
+    // ------------------------------------------------------------------ learning
+
+    public static LearnedMachine learn(BotBrain b, String name, BlockPos center, int r) {
+        ServerLevel l = b.level();
+        Map<BlockPos, BlockState> blocks = new LinkedHashMap<>();
+        Map<BlockPos, CompoundTag> data = new LinkedHashMap<>();
+        List<BlockPos> containers = new ArrayList<>();
+        Map<String, Integer> machineCounts = new LinkedHashMap<>();
+        Set<String> types = new LinkedHashSet<>();
+        Set<String> power = new LinkedHashSet<>();
+        Float rpm = null;
+
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int x = -r; x <= r; x++) for (int y = -r; y <= r; y++) for (int z = -r; z <= r; z++) {
+            m.set(center.getX() + x, center.getY() + y, center.getZ() + z);
+            BlockState st = l.getBlockState(m);
+            if (!partOfMachine(l, m, st)) continue;
+            BlockPos p = m.immutable();
+            blocks.put(p, st);
+            CompoundTag d = Blueprints.capture(l, p);
+            if (d != null) data.put(p, d);
+            ResourceLocation id = ForgeRegistries.BLOCKS.getKey(st.getBlock());
+            if (id == null) continue;
+            String path = id.getPath();
+            if (id.getNamespace().equals("create")) {
+                if (MACHINE_TYPES.containsKey(path)) {
+                    types.addAll(MACHINE_TYPES.get(path));
+                    machineCounts.merge(st.getBlock().getName().getString(), 1, Integer::sum);
+                    if (rpm == null && l.getBlockEntity(p) != null && Machines.call(l.getBlockEntity(p), "getSpeed") instanceof Float f) rpm = Math.abs(f);
+                }
+                if (POWER.contains(path)) power.add(st.getBlock().getName().getString());
+            }
+            if (st.hasBlockEntity() && isContainer(l.getBlockEntity(p), id)) containers.add(p);
+        }
+
+        List<Ingredient> ins = Planner.inputsFor(l, types);
+        Set<Item> outs = Planner.resultsFor(l, types);
+        Map<BlockPos, Set<Item>> inputs = new LinkedHashMap<>();
+        List<BlockPos> outputs = new ArrayList<>();
+        List<BlockPos> unknown = new ArrayList<>();
+        java.util.Set<BlockPos> allowed = Storage.allowed(b.bot);
+        int notApproved = 0;
+        for (BlockPos c : containers) {
+            if (!Storage.isAllowed(l, c, allowed)) { notApproved++; continue; } // never someone else's chest
+            IItemHandler h = WorldScan.handler(l, c, null);
+            if (h == null) continue;
+            Set<Item> inItems = new LinkedHashSet<>();
+            boolean isOut = false;
+            for (int i = 0; i < h.getSlots(); i++) {
+                ItemStack s = h.getStackInSlot(i);
+                if (s.isEmpty()) continue;
+                if (!types.isEmpty() && Machines.matchesAny(ins, s)) inItems.add(s.getItem());
+                else if (outs.contains(s.getItem()) || types.isEmpty()) isOut = true;
+            }
+            if (!inItems.isEmpty()) inputs.put(c, inItems);
+            else if (isOut) outputs.add(c);
+            else unknown.add(c);
+        }
+
+        StringBuilder sb = new StringBuilder();
+        sb.append(machineCounts.isEmpty() ? "No Create processing machines" : machineCounts.entrySet().stream()
+                .map(e -> e.getValue() + " " + e.getKey()).collect(Collectors.joining(", ")));
+        if (!types.isEmpty()) sb.append(" (").append(types.stream().map(t -> t.replace("create:", "")).collect(Collectors.joining(", "))).append(")");
+        if (!power.isEmpty()) sb.append(", powered by ").append(String.join(" + ", power));
+        if (rpm != null) sb.append(" at ").append(Math.round(rpm)).append(" RPM");
+        sb.append(". ");
+        if (!inputs.isEmpty()) {
+            sb.append("Inputs: ").append(inputs.entrySet().stream().map(e -> "chest at " + e.getKey().toShortString() + " ("
+                    + e.getValue().stream().map(BotBrain::name).collect(Collectors.joining(", ")) + ")").collect(Collectors.joining("; "))).append(". ");
+        }
+        if (!outputs.isEmpty()) sb.append("Outputs: ").append(outputs.size()).append(" container(s). ");
+        if (!unknown.isEmpty()) sb.append(unknown.size()).append(" empty container(s) I couldn't place yet. ");
+        if (notApproved > 0) sb.append(notApproved).append(" chest(s) here aren't approved, so I'll leave them alone (say \"use this chest\" to approve). ");
+        sb.append("Remembering ").append(blocks.size()).append(" blocks");
+        if (!data.isEmpty()) sb.append(" and the settings of ").append(data.size());
+        sb.append(".");
+        int minY = blocks.keySet().stream().mapToInt(BlockPos::getY).min().orElse(center.getY());
+        return new LearnedMachine(name, center.immutable(), r, minY, blocks, data, inputs, outputs, sb.toString());
+    }
+
+    /**
+     * What counts as part of a machine: anything built, including logs used in the build (not trees),
+     * and water sources (water wheels need them). Natural terrain, air and plants don't count.
+     */
+    private static boolean partOfMachine(ServerLevel l, BlockPos p, BlockState st) {
+        if (st.isAir()) return false;
+        if (st.is(net.minecraft.world.level.block.Blocks.WATER)) return st.getFluidState().isSource();
+        if (!st.getFluidState().isEmpty() && st.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock) return false;
+        if (st.canBeReplaced()) return false;
+        if (st.is(net.minecraft.tags.BlockTags.LOGS)) return !nearLeaves(l, p);
+        return !WorldScan.isNatural(st);
+    }
+
+    private static boolean nearLeaves(ServerLevel l, BlockPos p) {
+        for (BlockPos q : BlockPos.betweenClosed(p.offset(-2, -1, -2), p.offset(2, 3, 2))) {
+            BlockState s = l.getBlockState(q);
+            if (s.is(net.minecraft.tags.BlockTags.LEAVES) && WorldScan.isNatural(s)) return true;
+        }
+        return false;
+    }
+
+    private static boolean isContainer(@Nullable BlockEntity be, ResourceLocation id) {
+        if (be == null || !be.getCapability(ForgeCapabilities.ITEM_HANDLER, null).isPresent()) return false;
+        if (!id.getNamespace().equals("create")) return true;   // chests, barrels, hoppers, modded storage
+        return id.getPath().equals("item_vault");
+    }
+
+    // ------------------------------------------------------------------ checking
+
+    /** Create handlers (basins, depots, millstones, crushers) whose finished products are piling up. */
+    public static List<BlockPos> clogged(ServerLevel l, Collection<BlockPos> area) {
+        List<Ingredient> ins = Planner.inputsFor(l, ALL_PROCESSING);
+        List<BlockPos> out = new ArrayList<>();
+        for (BlockPos p : area) {
+            ResourceLocation id = ForgeRegistries.BLOCKS.getKey(l.getBlockState(p).getBlock());
+            if (id == null || !MACHINE_HANDLERS.contains(id.toString())) continue;
+            IItemHandler h = WorldScan.handler(l, p, null);
+            if (h == null) continue;
+            int piled = 0;
+            for (int i = 0; i < h.getSlots(); i++) {
+                ItemStack s = h.getStackInSlot(i);
+                if (!s.isEmpty() && !Machines.matchesAny(ins, s)) piled += s.getCount();
+            }
+            if (piled >= 32) out.add(p);
+        }
+        return out;
+    }
+
+    public static List<Ingredient> allInputs(ServerLevel l) {
+        return Planner.inputsFor(l, ALL_PROCESSING);
+    }
+
+    /** Things the bot can't fix itself: stopped machines, overstressed networks, cold blaze burners. */
+    public static List<String> problems(ServerLevel l, Collection<BlockPos> area) {
+        Map<Object, BlockPos> stressed = new LinkedHashMap<>();
+        Map<String, List<BlockPos>> stopped = new LinkedHashMap<>();
+        List<BlockPos> cold = new ArrayList<>();
+        for (BlockPos p : area) {
+            BlockState st = l.getBlockState(p);
+            ResourceLocation id = ForgeRegistries.BLOCKS.getKey(st.getBlock());
+            if (id == null || !id.getNamespace().equals("create")) continue;
+            String path = id.getPath();
+            if (path.equals("blaze_burner")) {
+                String heat = property(st, "blaze");
+                if (heat != null && heat.equalsIgnoreCase("smouldering") && WorldScan.isBlock(l, p.above(), "create:basin")) cold.add(p);
+                continue;
+            }
+            BlockEntity be = l.getBlockEntity(p);
+            if (be == null) continue;
+            if (Boolean.TRUE.equals(Machines.call(be, "isOverStressed"))) {
+                Object net = field(be, "network");
+                stressed.putIfAbsent(net != null ? net : p, p);
+                continue;
+            }
+            if (MACHINE_TYPES.containsKey(path) || MOVING_PARTS.contains(path)) {
+                if (Machines.call(be, "getSpeed") instanceof Float f && f == 0.0F) {
+                    stopped.computeIfAbsent(st.getBlock().getName().getString(), k -> new ArrayList<>()).add(p);
+                }
+            }
+        }
+        List<String> out = new ArrayList<>();
+        if (!stressed.isEmpty()) {
+            out.add(stressed.size() + " overstressed network(s), near " + stressed.values().stream().limit(3)
+                    .map(BlockPos::toShortString).collect(Collectors.joining(", ")) + ". Add more power or slow it down");
+        }
+        stopped.forEach((name, list) -> out.add(list.size() + " " + name + " not spinning (at " + list.get(0).toShortString() + ")"));
+        if (!cold.isEmpty()) out.add(cold.size() + " Blaze Burner(s) out of fuel (at " + cold.get(0).toShortString() + ")");
+        return out;
+    }
+
+    @Nullable
+    private static String property(BlockState st, String name) {
+        for (Property<?> prop : st.getProperties()) {
+            if (prop.getName().equals(name)) return String.valueOf(st.getValue(prop));
+        }
+        return null;
+    }
+
+    @Nullable
+    private static Object field(Object target, String name) {
+        try {
+            return target.getClass().getField(name).get(target);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** How full a container is, 0..1 (by slots used). */
+    public static float fullness(IItemHandler h) {
+        if (h.getSlots() == 0) return 0;
+        int used = 0;
+        for (int i = 0; i < h.getSlots(); i++) if (!h.getStackInSlot(i).isEmpty()) used++;
+        return used / (float) h.getSlots();
+    }
+
+    public static int countIn(IItemHandler h, Item item) {
+        int n = 0;
+        for (int i = 0; i < h.getSlots(); i++) {
+            ItemStack s = h.getStackInSlot(i);
+            if (s.is(item)) n += s.getCount();
+        }
+        return n;
+    }
+
+    private MachineDoctor() {}
+}
