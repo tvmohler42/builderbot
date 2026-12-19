@@ -6,6 +6,7 @@ license="MIT"
 modId="builderbot"
 version="${mod_version}"
 displayName="Builder Bot"
+logoFile="logo.png"
 authors="You"
 description='''
 A robot helper that builds schematics, gathers materials, crafts from any mod's recipes,

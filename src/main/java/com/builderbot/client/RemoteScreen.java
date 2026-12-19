@@ -47,7 +47,7 @@ public class RemoteScreen extends Screen {
         y += 22;
         row(y, bw, "Sort chests", "sort", "Collect farms", "collect", "Check machines", "check");
         y += 22;
-        row(y, bw, "Maintain", "maintain", "Set home", "sethome", "Go home", "home");
+        row(y, bw, "Maintain", "maintain", "Tend farms", "tend", "Help", "help");
         y += 26;
 
         itemBox = new EditBox(font, left, y, W - 44, 18, Component.literal("Item"));

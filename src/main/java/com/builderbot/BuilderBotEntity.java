@@ -150,7 +150,9 @@ public class BuilderBotEntity extends PathfinderMob {
                 ItemStack remote = new ItemStack(BuilderBotMod.REMOTE.get());
                 BotRemoteItem.link(remote, this);
                 if (!p.getInventory().add(remote)) p.drop(remote, false);
-                p.sendSystemMessage(Component.literal("[Builder Bot] Here's my remote! Right-click with it to give me orders."));
+                ItemStack guide = GuideBook.create();
+                if (!p.getInventory().add(guide)) p.drop(guide, false);
+                p.sendSystemMessage(Component.literal("[Builder Bot] Hi! Here's my remote and a guide book. Right-click with the remote to give me orders. Start by showing me which chests I can use!"));
             }
         }
         return result;

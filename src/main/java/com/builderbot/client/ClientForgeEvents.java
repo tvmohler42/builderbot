@@ -19,7 +19,7 @@ import java.util.Set;
 public final class ClientForgeEvents {
     /** First words that mean a message is already a raw /bot command. */
     private static final Set<String> RAW = Set.of("farm", "autocollect", "autocare", "learn", "forget", "maintain", "machines",
-            "collect", "sort", "build", "copy", "rebuild", "improve", "undo", "ranch", "cropfarm", "tend", "autofarm", "fields", "food", "autofood", "suit", "armory", "gear", "chest", "area", "give", "feed", "equip", "trust", "untrust", "trusted", "move", "fill", "get", "mine", "craft", "gather", "come", "stop", "status", "sethome", "home", "check", "name");
+            "collect", "sort", "build", "copy", "rebuild", "improve", "undo", "ranch", "cropfarm", "tend", "autofarm", "fields", "food", "autofood", "suit", "armory", "gear", "chest", "area", "give", "feed", "equip", "trust", "untrust", "trusted", "move", "fill", "help", "guide", "get", "mine", "craft", "gather", "come", "stop", "status", "sethome", "home", "check", "name");
 
     /** Bot messages go on the phone's screen, and are read out loud during a call. */
     @SubscribeEvent

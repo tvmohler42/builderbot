@@ -26,7 +26,13 @@ A robot helper you can talk to. Create is optional: without it, everything excep
 
 **Gravestone.** If it gets knocked out, it leaves a grave with all its stuff and goes back for it.
 
-## Building the .jar
+## Download
+
+**Get the latest jar from the [Releases page](https://github.com/tvmohler42/builderbot/releases)**: `builderbot-1.20.1-6.0.0.jar`, not the "-slim" one. Put it in your `mods` folder (in CurseForge: your profile → ⋮ → Open Folder → mods).
+
+In game, you get a **Builder Bot Guide** book when you place your bot. Type `/bot help` any time for a quick list of what to say, or `/bot guide` for a new copy of the book.
+
+## Building the .jar yourself
 
 You need **Java 17**. Then run, in the project folder:
 
@@ -43,7 +49,7 @@ Put the jar in your CurseForge profile's `mods` folder: ⋮ → Open Folder → 
 
 ## Getting started
 
-1. **Craft the bot:** glass on top, iron block / redstone block / iron block, then iron block / crafting table / iron block. Place it. You get its **phone (Bot Remote)**.
+1. **Craft the bot:** glass on top, iron block / redstone block / iron block, then iron block / crafting table / iron block. Place it. You get its **phone (Bot Remote)** and a **guide book**.
 2. **Give it chests to use.** It won't touch any chest until you do. Two ways:
    - **Storage area:** hold the remote and **sneak + right-click two opposite corners** of your storage room. An orange outline shows the area. Every chest and barrel inside is the bot's to use, including chests you add later.
    - **Single chests:** look at a chest and say "use this chest" (`/bot chest add`).

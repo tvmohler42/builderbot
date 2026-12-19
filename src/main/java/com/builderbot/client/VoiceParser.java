@@ -190,6 +190,9 @@ public final class VoiceParser {
 
         Matcher nm = NAME.matcher(t);
         if (nm.find()) return Result.cmd("name " + capitalize(nm.group(1)));
+        if (t.trim().matches("(help|help me|helps)") || has(t, "what can you do", "how does this work", "instructions", "what do i say")) {
+            return Result.cmd("help");
+        }
         if (has(t, "stop", "cancel", "never mind", "nevermind", "quit it")) return Result.cmd("stop");
         if (has(t, "come here", "come to me", "come back", "over here", "follow me")) return Result.cmd("come");
         if (has(t, "go home", "go back home", "return home")) return Result.cmd("home");

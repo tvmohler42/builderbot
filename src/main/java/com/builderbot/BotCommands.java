@@ -159,6 +159,16 @@ public final class BotCommands {
                     bot.botBrain().say("Home set here." + (bot.getChests().isEmpty()
                             ? " I won't touch any chests until you approve them: look at one and say \"use this chest\", or \"use the chests around me\"." : ""));
                 })))
+                .then(Commands.literal("help").executes(c -> {
+                    for (String line : GuideBook.HELP) c.getSource().sendSuccess(() -> BotBrain.tagged("Help", line), false);
+                    return 1;
+                }))
+                .then(Commands.literal("guide").executes(c -> {
+                    ServerPlayer p = c.getSource().getPlayerOrException();
+                    ItemStack book = GuideBook.create();
+                    if (!p.getInventory().add(book)) p.drop(book, false);
+                    return 1;
+                }))
                 .then(Commands.literal("trust").then(Commands.argument("player", EntityArgument.player())
                         .executes(c -> {
                             ServerPlayer friend = EntityArgument.getPlayer(c, "player");
