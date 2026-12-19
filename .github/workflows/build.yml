@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write   # lets a successful build publish the jar on the Releases page
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -13,11 +16,37 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
       - name: Build
         run: |
           chmod +x ./gradlew
-          ./gradlew build --no-daemon
+          set -o pipefail
+          ./gradlew build --no-daemon 2>&1 | tee build.log
+      - name: Show build errors
+        if: failure()
+        run: |
+          # Compiler errors with the line after each (the source line), in chunks, as annotations.
+          grep -E -A2 "error:|What went wrong|Could not|Execution failed|> [A-Z]" build.log | grep -v '^--$' > errors.txt || true
+          [ -s errors.txt ] || tail -80 build.log > errors.txt
+          split -l 45 errors.txt chunk_
+          n=0
+          for f in chunk_*; do
+            n=$((n+1)); [ $n -gt 9 ] && break
+            msg=$(sed -e 's/%/%25/g' -e 's/\r//g' "$f" | awk '{printf "%s%%0A", $0}')
+            echo "::error title=Build errors part $n::$msg"
+          done
+          echo "::error title=Error count::$(grep -c 'error:' build.log || true) compiler errors"
       - uses: actions/upload-artifact@v4
+        if: success()
         with:
           name: builderbot-jar
           path: build/libs/*.jar
+      - name: Publish the jar on the Releases page
+        if: success() && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Builder Bot (build ${{ github.run_number }})
+          body: |
+            Download **builderbot-1.20.1-6.0.0.jar** (not the "-slim" one) and put it in your mods folder.
+          files: build/libs/*.jar
