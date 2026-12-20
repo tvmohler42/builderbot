@@ -215,6 +215,7 @@ public final class AiBrain {
             body.add("messages", messages);
             body.add("tools", tools);
             body.addProperty("max_tokens", 1500);
+            body.addProperty("temperature", 0.2); // small local models make fewer things up when calm
             JsonObject resp = post(BotConfig.AI_URL.get().trim(), body, false);
             JsonObject msg = resp.getAsJsonArray("choices").get(0).getAsJsonObject().getAsJsonObject("message");
             messages.add(msg);

@@ -77,6 +77,10 @@ public class SortTask extends Task {
             }
             if (!rest.isEmpty()) b.add(rest);
         }
+        if (chestsPerGroup.isEmpty()) {
+            b.say("Stacked everything neatly in " + handlers.size() + " chests (not enough room to give each kind its own chest).");
+            return Status.DONE;
+        }
         b.say("Sorted " + handlers.size() + " chests: " + chestsPerGroup.entrySet().stream()
                 .map(e -> e.getKey() + (e.getValue() > 1 ? " (" + e.getValue() + ")" : ""))
                 .collect(Collectors.joining(", ")) + ".");

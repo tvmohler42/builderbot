@@ -36,6 +36,92 @@ public final class VoiceCall {
         return FMLPaths.CONFIGDIR.get().resolve("builderbot").resolve("vosk-model");
     }
 
+    /** The bigger, more accurate model (about 130 MB). Used when it's there; downloaded in the background otherwise. */
+    public static Path bigModelDir() {
+        return FMLPaths.CONFIGDIR.get().resolve("builderbot").resolve("vosk-model-big");
+    }
+
+    private static final String BIG_MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-en-us-0.22-lgraph.zip";
+    private static volatile boolean bigDownloading;
+    private static Path loadedFrom;
+
+    private static void downloadBigInBackground() {
+        if (bigDownloading || hasModel(bigModelDir())) return;
+        bigDownloading = true;
+        Thread t = new Thread(() -> {
+            try {
+                Path tmpDir = bigModelDir().resolveSibling("vosk-model-big-part");
+                deleteTree(tmpDir);
+                downloadModel(tmpDir, BIG_MODEL_URL);
+                if (hasModel(tmpDir)) Files.move(tmpDir, bigModelDir());
+                post("Downloaded the better voice model. Your next call will understand you a lot better.");
+            } catch (Exception e) {
+                // fine: the small model keeps working
+            } finally {
+                bigDownloading = false;
+            }
+        }, "BuilderBot-VoiceDownload");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private static void deleteTree(Path p) throws java.io.IOException {
+        if (!Files.exists(p)) return;
+        try (java.util.stream.Stream<Path> s = Files.walk(p)) {
+            for (Path q : s.sorted(java.util.Comparator.reverseOrder()).toList()) Files.deleteIfExists(q);
+        }
+    }
+
+    /**
+     * The words the recognizer listens for: command words, everyday words, numbers, every item's name in
+     * this modpack, your bot's name and the players online. Limiting it like this makes it far more accurate.
+     */
+    private static String grammar() {
+        java.util.Set<String> words = new java.util.TreeSet<>();
+        for (String w : VOCAB.split("\\s+")) if (!w.isBlank()) words.add(w);
+        try {
+            for (net.minecraft.world.item.Item it : net.minecraft.core.registries.BuiltInRegistries.ITEM) {
+                String n = new net.minecraft.world.item.ItemStack(it).getHoverName().getString().toLowerCase();
+                for (String w : n.split("[^a-z]+")) if (w.length() >= 2 && w.length() <= 20) words.add(w);
+            }
+            ClientBots.Linked lk = ClientBots.linked();
+            if (lk != null && lk.name() != null) for (String w : lk.name().toLowerCase().split("[^a-z]+")) if (!w.isEmpty()) words.add(w);
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.getConnection() != null) {
+                for (var info : mc.getConnection().getOnlinePlayers()) {
+                    for (String w : info.getProfile().getName().toLowerCase().split("[^a-z]+")) if (w.length() >= 2) words.add(w);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        StringBuilder sb = new StringBuilder("[");
+        for (String w : words) sb.append('"').append(w).append("\",");
+        sb.append("\"[unk]\"]");
+        return sb.toString();
+    }
+
+    private static final String VOCAB = String.join(" ",
+            "hey hi hello okay ok yes no yeah nope please thanks thank you can could would will should go and the a an to of for",
+            "me my mine us our your you it its this that these those them there here over back up down in on at with from into out",
+            "some all any more less much many lot lots stack stacks half full chest chests barrel box boxes shulker storage",
+            "get give bring fetch grab take put place drop find look check see show tell what where why how who when which",
+            "come follow stay stop wait cancel hang call name named called yourself listen trust untrust obey work",
+            "mine dig gather collect chop cut farm farms harvest plant crop crops breed tend feed food eat hungry",
+            "craft make build copy rebuild fix repair restore improve upgrade optimize better faster smoother undo revert",
+            "learn remember study forget machine machines contraption factory schematic schematics blueprint",
+            "maintain maintenance running broken working sort organize tidy clean move fill same area areas zone",
+            "home sethome house base status doing busy job protect unprotect guard security intruder",
+            "suit armor armour gear weapon sword pick pickaxe axe shovel hoe bow shield helmet chestplate leggings boots",
+            "nether end overworld trip expedition cave diamonds diamond iron gold copper coal redstone lapis emerald",
+            "netherite debris ancient pearl pearls ender quartz glowstone wood log logs plank planks stone cobble cobblestone",
+            "sand gravel dirt glass wool zinc brass andesite cow cows sheep pig pigs chicken chickens rabbit goat animal animals",
+            "wheat carrot carrots potato potatoes beetroot ranch pen field patch garden friend player autopilot autocare",
+            "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen",
+            "seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred couple few dozen",
+            "first second third next last again also too just now later then is are was be do does did have has am i im",
+            "need want like help think know going gonna wanna let lets about around near nearby far every each other",
+            "left right north south east west top bottom inside outside new old big small enough not dont");
+
     private static final String MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip";
 
     private static boolean hasModel(Path dir) {
@@ -44,13 +130,17 @@ public final class VoiceCall {
 
     /** Download the small English Vosk model and unpack it into the model folder. */
     private static void downloadModel(Path dir) throws Exception {
+        downloadModel(dir, MODEL_URL);
+    }
+
+    private static void downloadModel(Path dir, String url) throws Exception {
         Path tmp = Files.createTempFile("builderbot-vosk", ".zip");
         try {
             java.net.http.HttpClient http = java.net.http.HttpClient.newBuilder()
                     .followRedirects(java.net.http.HttpClient.Redirect.NORMAL)
                     .connectTimeout(java.time.Duration.ofSeconds(20)).build();
             java.net.http.HttpResponse<Path> res = http.send(
-                    java.net.http.HttpRequest.newBuilder(java.net.URI.create(MODEL_URL)).timeout(java.time.Duration.ofMinutes(10)).GET().build(),
+                    java.net.http.HttpRequest.newBuilder(java.net.URI.create(url)).timeout(java.time.Duration.ofMinutes(30)).GET().build(),
                     java.net.http.HttpResponse.BodyHandlers.ofFile(tmp));
             if (res.statusCode() != 200) throw new java.io.IOException("server said " + res.statusCode());
             Files.createDirectories(dir);
@@ -108,15 +198,25 @@ public final class VoiceCall {
                 }
                 post("Voice model ready.");
             }
-            if (model == null) {
+            Path use = hasModel(bigModelDir()) ? bigModelDir() : dir;
+            if (model == null || !use.equals(loadedFrom)) {
                 post("Connecting the call (loading the voice model, a few seconds)...");
-                model = new Model(dir.toString());
+                if (model != null) model.close();
+                model = new Model(use.toString());
+                loadedFrom = use;
             }
+            if (!use.equals(bigModelDir())) downloadBigInBackground();
             AudioFormat fmt = new AudioFormat(16000f, 16, 1, true, false);
             TargetDataLine line = AudioSystem.getTargetDataLine(fmt);
             line.open(fmt);
             line.start();
-            try (Recognizer rec = new Recognizer(model, 16000f)) {
+            Recognizer made;
+            try {
+                made = new Recognizer(model, 16000f, grammar()); // listen for words that make sense here
+            } catch (Throwable g) {
+                made = new Recognizer(model, 16000f);              // model can't do word lists: listen to everything
+            }
+            try (Recognizer rec = made) {
                 post("\u260E Call connected. Talk to your bot! (say \"hang up\" or press B to end)");
                 speak("Hey! I'm listening.");
                 byte[] buf = new byte[4096];
@@ -139,7 +239,7 @@ public final class VoiceCall {
     private static void heard(String json) {
         Matcher m = TEXT.matcher(json);
         if (!m.find()) return;
-        String text = m.group(1).trim();
+        String text = m.group(1).replace("[unk]", " ").replaceAll("\\s+", " ").trim();
         if (text.isEmpty()) return;
         lastHeard = text;
         lastHeardAt = System.currentTimeMillis();
@@ -159,6 +259,7 @@ public final class VoiceCall {
                 if (r.addressed()) lastAddressed = now;
                 else if (now - lastAddressed > 15000) return;
             }
+            showHeard(text, r.command());
             if (r.command() != null) {
                 RemoteScreen.log("You: \"" + text + "\" -> " + r.command());
                 ClientAccess.send(r.command(), to);
@@ -175,6 +276,14 @@ public final class VoiceCall {
             }
             // with no name set, other talk is ignored (so normal chatter isn't sent anywhere)
         });
+    }
+
+    /** Grey line in chat: what the phone heard, and the command it became. */
+    private static void showHeard(String text, @Nullable String command) {
+        if (Minecraft.getInstance().player == null) return;
+        String line = "\uD83C\uDFA4 \"" + text + "\"" + (command != null ? "  \u2192 " + command : "");
+        Minecraft.getInstance().player.displayClientMessage(net.minecraft.network.chat.Component.literal(line)
+                .withStyle(net.minecraft.ChatFormatting.GRAY, net.minecraft.ChatFormatting.ITALIC), false);
     }
 
     private static void post(String msg) {
