@@ -57,11 +57,12 @@ public final class BotConfig {
         b.pop();
         b.push("ai");
         AI_PROVIDER = b.comment("Where the AI brain runs:",
+                        "  \"auto\"      = Ollama on this PC if there's no key, otherwise whatever service the key is for",
                         "  \"anthropic\" = Claude in the cloud (smartest; needs aiApiKey from console.anthropic.com)",
                         "  \"local\"     = a free AI on your own PC with Ollama (no key needed; see aiUrl and aiModel)",
                         "  \"openai\"    = OpenAI (needs an OpenAI key in aiApiKey), or any OpenAI-compatible server set in aiUrl",
                         "  \"off\"       = no AI brain")
-                .define("aiProvider", "anthropic");
+                .define("aiProvider", "auto");
         AI_URL = b.comment("For \"local\"/\"openai\": the chat completions address. Ollama on this PC: http://localhost:11434/v1/chat/completions",
                         "If the Minecraft server runs on a different computer than Ollama, use that PC's address, e.g. http://192.168.1.50:11434/v1/chat/completions",
                         "(and start Ollama with OLLAMA_HOST=0.0.0.0 so other computers can reach it). OpenAI: https://api.openai.com/v1/chat/completions")

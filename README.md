@@ -207,6 +207,15 @@ You can also use an OpenAI key: set `aiProvider = "openai"`, `aiApiKey = "sk-...
 
 
 
+
+### Learn a machine from a schematic
+
+Sneak + right-click the bot with a Create schematic of a machine (or `/bot learnschematic <file> [name]`).
+It reads the schematic, searches up to 48 blocks around for that machine in any rotation, and learns it
+with the schematic as the perfect version: `maintain`, `rebuild` and `check` then follow the schematic.
+If it can't find it, stand next to the machine and say `/bot find <name>`. If you placed the schematic
+right over the machine first, it uses exactly that spot.
+
 ### Your base is safe from mining
 
 The bot only digs natural ground (stone, dirt, sand, ores, trees with real leaves). It never digs:

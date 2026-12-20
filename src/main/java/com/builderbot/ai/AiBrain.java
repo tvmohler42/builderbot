@@ -43,8 +43,19 @@ public final class AiBrain {
     private static final Map<UUID, Deque<JsonObject>> HISTORY = new ConcurrentHashMap<>();
     private static final Set<UUID> BUSY = ConcurrentHashMap.newKeySet();
 
+    /**
+     * Which brain to use. "auto" (the default): with no key, the free Ollama brain on this PC; with an
+     * Anthropic key (sk-ant-...), Claude; with any other key, an OpenAI-style server at aiUrl.
+     */
     private static String provider() {
-        return BotConfig.AI_PROVIDER.get().trim().toLowerCase();
+        String p = BotConfig.AI_PROVIDER.get().trim().toLowerCase();
+        String key = BotConfig.AI_KEY.get().trim();
+        if (p.isEmpty() || p.equals("auto")) {
+            if (key.isEmpty()) return "local";
+            return key.startsWith("sk-ant-") ? "anthropic" : "openai";
+        }
+        if (p.equals("anthropic") && key.isEmpty()) return "local"; // no key: use Ollama instead of nagging
+        return p;
     }
 
     /** OpenAI-style chat (Ollama on your PC, LM Studio, OpenAI) instead of Anthropic's. */
@@ -71,7 +82,7 @@ public final class AiBrain {
     public static void ask(BuilderBotEntity bot, ServerPlayer player, String text) {
         if (!enabled()) {
             bot.botBrain().setBoss(player.getUUID());
-            bot.botBrain().say("I didn't understand that. Try /bot help. (To make me much smarter, give me an AI brain in config/builderbot-common.toml: an Anthropic API key, or aiProvider = \"local\" with Ollama on your PC.)");
+            bot.botBrain().say("I didn't understand that. Try /bot help. (My AI brain is turned off: aiProvider = \"off\" in config/builderbot-common.toml.)");
             return;
         }
         run(bot, player, text, false);

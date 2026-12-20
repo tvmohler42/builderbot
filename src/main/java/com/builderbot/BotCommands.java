@@ -351,6 +351,14 @@ public final class BotCommands {
                         .then(Commands.argument("radius", IntegerArgumentType.integer(2, 24))
                                 .executes(c -> withBot(c, (bot, p) -> learn(bot, p, StringArgumentType.getString(c, "name"),
                                         IntegerArgumentType.getInteger(c, "radius")))))))
+                .then(Commands.literal("learnschematic").then(Commands.argument("schematic", StringArgumentType.string()).suggests(SCHEMATICS)
+                        .executes(c -> withBot(c, (bot, p) -> learnSchematic(bot, p, StringArgumentType.getString(c, "schematic"), null)))
+                        .then(Commands.argument("name", StringArgumentType.word())
+                                .executes(c -> withBot(c, (bot, p) -> learnSchematic(bot, p, StringArgumentType.getString(c, "schematic"),
+                                        StringArgumentType.getString(c, "name")))))))
+                .then(Commands.literal("find").then(Commands.argument("name", StringArgumentType.word())
+                        .suggests((ctx, sb) -> SharedSuggestionProvider.suggest(nearestBotNames(ctx.getSource()), sb))
+                        .executes(c -> withBot(c, (bot, p) -> findMachine(bot, p, StringArgumentType.getString(c, "name"))))))
                 .then(Commands.literal("machines").executes(c -> withBot(c, (bot, p) -> {
                     if (bot.getMachines().isEmpty()) bot.botBrain().say("I haven't learned any machines yet. Look at one and say \"learn <name>\".");
                     else bot.getMachines().values().forEach(m -> bot.botBrain().say("'" + m.name() + "': " + m.summary()));
@@ -692,6 +700,63 @@ public final class BotCommands {
             return;
         }
         startBuild(bot, player, path, anchor, rot, mir);
+    }
+
+    /** Learn the machine a Create schematic item shows, and find it in the world. */
+    public static void learnFromCreateSchematic(BuilderBotEntity bot, ServerPlayer player, ItemStack schematic) {
+        CompoundTag tag = schematic.getTag();
+        String file = tag == null ? "" : tag.getString("File");
+        String owner = tag == null ? "" : tag.getString("Owner");
+        Path path = file.isEmpty() ? null : Schematics.resolve(file, owner.isEmpty() ? null : owner);
+        if (path == null) {
+            player.sendSystemMessage(Component.literal("[Builder Bot] I can't find the file " + file + " in the schematics folder."));
+            return;
+        }
+        BlockPos anchor = null;
+        Rotation rot = Rotation.NONE;
+        Mirror mir = Mirror.NONE;
+        if (tag.getBoolean("Deployed")) { // you placed it over the machine: use exactly that spot
+            anchor = NbtUtils.readBlockPos(tag.getCompound("Anchor"));
+            try { rot = Rotation.valueOf(tag.getString("Rotation")); } catch (Exception ignored) { }
+            try { mir = Mirror.valueOf(tag.getString("Mirror")); } catch (Exception ignored) { }
+        }
+        String name = machineName(file);
+        bot.botBrain().start(new com.builderbot.brain.LearnSchematicTask(name, path, anchor, rot, mir), player);
+    }
+
+    static String machineName(String file) {
+        String n = Path.of(file).getFileName().toString().replaceAll("(?i)\\.nbt$", "").toLowerCase().replaceAll("[^a-z0-9]+", "_");
+        n = n.replaceAll("^_+|_+$", "");
+        return n.isEmpty() ? "machine" : n;
+    }
+
+    private static void learnSchematic(BuilderBotEntity bot, ServerPlayer p, String file, @org.jetbrains.annotations.Nullable String name) {
+        Path path = Schematics.resolve(file, p.getGameProfile().getName());
+        if (path == null) { bot.botBrain().say("I can't find a schematic called " + file + ". Say \"schematics\" to see the list."); return; }
+        String n = name != null ? name.toLowerCase() : machineName(path.getFileName().toString());
+        bot.botBrain().start(new com.builderbot.brain.LearnSchematicTask(n, path, null, Rotation.NONE, Mirror.NONE), p);
+    }
+
+    private static void findMachine(BuilderBotEntity bot, ServerPlayer p, String name) {
+        String n = name.toLowerCase();
+        String f = bot.getSchematicMachines().get(n);
+        if (f == null) {
+            bot.botBrain().say("I don't have a schematic for " + n + ". Hand me its schematic, or say \"learnschematic <file> " + n + "\".");
+            return;
+        }
+        Path path = Path.of(f);
+        if (!java.nio.file.Files.isRegularFile(path)) { bot.botBrain().say("The schematic file for " + n + " is gone."); return; }
+        bot.botBrain().start(new com.builderbot.brain.LearnSchematicTask(n, path, null, Rotation.NONE, Mirror.NONE), p);
+    }
+
+    private static java.util.List<String> nearestBotNames(CommandSourceStack src) {
+        try {
+            ServerPlayer p = src.getPlayerOrException();
+            BuilderBotEntity bot = nearestBot(src, p);
+            return bot == null ? java.util.List.of() : new java.util.ArrayList<>(bot.getSchematicMachines().keySet());
+        } catch (Exception e) {
+            return java.util.List.of();
+        }
     }
 
     private static boolean startBuild(BuilderBotEntity bot, ServerPlayer player, Path file, BlockPos anchor, Rotation rot, Mirror mir) {

@@ -26,10 +26,18 @@ public class LearnTask extends Task {
     private Map<BlockPos, Map<Item, Integer>> before;
     private int watchTicks;
 
+    private final Map<BlockPos, net.minecraft.world.level.block.state.BlockState> blueprint; // from a schematic, or null
+
     public LearnTask(String name, BlockPos center, int radius) {
+        this(name, center, radius, null);
+    }
+
+    /** Learn with a schematic as the perfect version: rebuilds and repairs follow the schematic. */
+    public LearnTask(String name, BlockPos center, int radius, Map<BlockPos, net.minecraft.world.level.block.state.BlockState> blueprint) {
         this.name = name;
         this.center = center.immutable();
         this.radius = radius;
+        this.blueprint = blueprint;
     }
 
     @Override
@@ -50,6 +58,14 @@ public class LearnTask extends Task {
 
         if (learned == null) { // look it over, then start watching
             learned = MachineDoctor.learn(b, name, center, radius);
+            if (blueprint != null) {
+                Map<BlockPos, net.minecraft.nbt.CompoundTag> data = new LinkedHashMap<>();
+                learned.data().forEach((p, d) -> { if (blueprint.containsKey(p)) data.put(p, d); });
+                int minY = blueprint.keySet().stream().mapToInt(BlockPos::getY).min().orElse(center.getY());
+                learned = new LearnedMachine(name, learned.center(), Math.max(learned.radius(), radius), minY,
+                        new LinkedHashMap<>(blueprint), data, learned.inputs(), learned.outputs(),
+                        learned.summary() + " I'll keep it exactly like its schematic.", learned.rate(), learned.watched(), learned.held());
+            }
             before = MachineDoctor.contents(b.level(), learned.watched());
             b.say("It has " + learned.blocks().size() + " parts. Now I'll watch it run for 30 seconds to see what it makes...");
             return Status.RUNNING;

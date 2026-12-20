@@ -118,6 +118,8 @@ public class BuilderBotEntity extends PathfinderMob {
     public int getAutoCollectMinutes() { return autoCollectMinutes; }
     public void setAutoCollectMinutes(int m) { autoCollectMinutes = Math.max(0, m); }
     public Map<String, LearnedMachine> getMachines() { return machines; }
+    private final Map<String, String> schematicMachines = new LinkedHashMap<>(); // machine name -> schematic file
+    public Map<String, String> getSchematicMachines() { return schematicMachines; }
     public Map<String, LearnedMachine> getPreviousMachines() { return previousMachines; }
     public Map<String, com.builderbot.brain.Fields.Ranch> getRanches() { return ranches; }
     public Map<String, com.builderbot.brain.Fields.CropFarm> getCropFarms() { return cropFarms; }
@@ -203,10 +205,12 @@ public class BuilderBotEntity extends PathfinderMob {
             return InteractionResult.sidedSuccess(client);
         }
 
-        // Hand the bot a placed (deployed) Create schematic and it builds it right where you positioned it.
+        // Create schematic: sneak-click (or a schematic that isn't placed yet) = learn that machine and find it;
+        // a placed (deployed) schematic = build it right where you positioned it.
         if (id != null && id.toString().equals("create:schematic") && held.hasTag()) {
             if (!client && player instanceof ServerPlayer sp) {
-                BotCommands.buildFromCreateSchematic(this, sp, held);
+                if (player.isShiftKeyDown() || !held.getTag().getBoolean("Deployed")) BotCommands.learnFromCreateSchematic(this, sp, held);
+                else BotCommands.buildFromCreateSchematic(this, sp, held);
             }
             return InteractionResult.sidedSuccess(client);
         }
@@ -382,6 +386,9 @@ public class BuilderBotEntity extends PathfinderMob {
         ListTag ml = new ListTag();
         machines.values().forEach(m -> ml.add(m.save()));
         tag.put("Machines", ml);
+        CompoundTag sm = new CompoundTag();
+        schematicMachines.forEach(sm::putString);
+        tag.put("SchematicMachines", sm);
         ListTag pl = new ListTag();
         previousMachines.values().forEach(m -> pl.add(m.save()));
         tag.put("PreviousMachines", pl);
@@ -429,6 +436,9 @@ public class BuilderBotEntity extends PathfinderMob {
             farms.put(name, list);
         }
         autoCareMinutes = tag.getInt("AutoCare");
+        schematicMachines.clear();
+        CompoundTag sm = tag.getCompound("SchematicMachines");
+        for (String k : sm.getAllKeys()) schematicMachines.put(k, sm.getString(k));
         machines.clear();
         ListTag ml = tag.getList("Machines", Tag.TAG_COMPOUND);
         for (int i = 0; i < ml.size(); i++) {
