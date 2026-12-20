@@ -107,6 +107,11 @@ public final class BotCommands {
                             + mods.stream().map(m -> m.getDisplayName()).filter(n -> !n.equals("Minecraft") && !n.equals("Forge")).limit(12)
                             .collect(java.util.stream.Collectors.joining(", ")) + "...");
                 })))
+                .then(Commands.literal("continue").executes(c -> withBot(c, (bot, p) -> {
+                    String job = bot.botBrain().pausedJob();
+                    if (bot.botBrain().resume(p.getUUID())) bot.botBrain().say("Back to it: " + job + ".");
+                    else bot.botBrain().say("There's nothing to get back to. What should I do?");
+                })))
                 .then(Commands.literal("store")
                         .executes(c -> withBot(c, (bot, p) -> store(bot, p, null, -1)))
                         .then(Commands.literal("all").executes(c -> withBot(c, (bot, p) -> store(bot, p, null, -2))))
@@ -806,7 +811,7 @@ public final class BotCommands {
         brain.say(sb.toString().trim());
     }
 
-    private static final java.util.Set<String> INSTANT = java.util.Set.of("stop", "come", "tp", "status", "home", "show", "upgrades", "help", "guide");
+    private static final java.util.Set<String> INSTANT = java.util.Set.of("stop", "come", "tp", "status", "home", "show", "upgrades", "help", "guide", "continue");
 
     /**
      * Something you said (voice, chat or the phone), with the quick parser's guess: "cmd || what you said".
@@ -1055,11 +1060,13 @@ public final class BotCommands {
         if (far && BotConfig.ALLOW_TELEPORT.get()) { // too far to walk: just pop over
             bot.botBrain().stop();
             bot.botBrain().setBoss(player.getUUID());
-            bot.botBrain().say("You're far away, so I'm teleporting to you!");
+            bot.botBrain().say("You're far away, so I'm teleporting to you!" + (bot.botBrain().hasPausedJob()
+                    ? " Say \"continue\" when you want me to get back to " + bot.botBrain().pausedJob().toLowerCase() + "." : ""));
             bot.botBrain().teleportToPlayer(player);
             return 1;
         }
         bot.botBrain().start(new GoToTask(player.blockPosition()), player);
+        if (bot.botBrain().hasPausedJob()) bot.botBrain().say("Coming! Say \"continue\" when you want me to get back to " + bot.botBrain().pausedJob().toLowerCase() + ".");
         return 1;
     }
 
@@ -1069,7 +1076,7 @@ public final class BotCommands {
         if (bot == null) return 0;
         bot.botBrain().stop();
         bot.botBrain().setBoss(player.getUUID());
-        bot.botBrain().say("Stopped.");
+        bot.botBrain().say(bot.botBrain().hasPausedJob() ? "Stopped. Say \"continue\" and I'll pick up where I left off (" + bot.botBrain().pausedJob() + ")." : "Stopped.");
         return 1;
     }
 

@@ -95,7 +95,39 @@ public class BotBrain {
         stack.push(root);
     }
 
+    // what it was doing when you interrupted it ("stop", "come here", another job), so "continue" can pick it up again
+    private final java.util.ArrayDeque<Task> paused = new java.util.ArrayDeque<>();
+    private BlockPos pausedExMin, pausedExMax;
+    private UUID pausedBoss;
+
+    public boolean hasPausedJob() { return !paused.isEmpty(); }
+    public String pausedJob() { return paused.isEmpty() ? "" : paused.peekLast().describe(); }
+
+    /** Pick up the job that was interrupted. */
+    public boolean resume(@Nullable UUID bossId) {
+        if (paused.isEmpty()) return false;
+        java.util.ArrayDeque<Task> job = new java.util.ArrayDeque<>(paused);
+        BlockPos mn = pausedExMin, mx = pausedExMax;
+        UUID who = bossId != null ? bossId : pausedBoss;
+        paused.clear();
+        stop();
+        paused.clear(); // stop() had nothing to save, but be sure
+        stack.addAll(job);
+        excludeMin = mn;
+        excludeMax = mx;
+        boss = who;
+        scan = null;
+        return true;
+    }
+
     public void stop() {
+        if (!stack.isEmpty()) { // remember it
+            paused.clear();
+            paused.addAll(stack);
+            pausedExMin = excludeMin;
+            pausedExMax = excludeMax;
+            pausedBoss = boss;
+        }
         while (!stack.isEmpty()) stack.pop().onRemoved(this);
         bot.getNavigation().stop();
         bot.setNoGravity(false);

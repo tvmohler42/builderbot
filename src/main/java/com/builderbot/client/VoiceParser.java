@@ -202,6 +202,8 @@ public final class VoiceParser {
             return Result.cmd("help");
         }
         if (has(t, "stop", "cancel", "never mind", "nevermind", "quit it")) return Result.cmd("stop");
+        if (has(t, "continue", "keep going", "resume", "carry on", "get back to work", "back to work", "go back to building",
+                "keep building", "finish building", "finish the build", "pick up where", "where you left off")) return Result.cmd("continue");
         if (has(t, "put everything away", "empty your inventory", "dump everything", "store everything", "put it all away")) return Result.cmd("store all");
         Matcher pa = Pattern.compile("\\b(?:put|store|stash|dump)(?: (?:the|your|my|all|all the|all your))? ([a-z ]+?) (?:away|in a chest|in the chests?|in storage)\\b").matcher(t);
         if (pa.find()) {

@@ -253,6 +253,12 @@ loaded) and the nearest place to dig it up. Fetching, gathering and building tel
 
 
 
+
+### Stop, then continue
+
+Interrupt it any time ("stop", "come here", "teleport to me", or another job) and it remembers what it was doing.
+Say "continue" / "keep going" / "back to work" (`/bot continue`) and it picks the job back up where it left off.
+
 ### Giant inventory
 
 The bot carries as much as 12 chests: 324 slots, shown 54 at a time. Right-click it to open page 1, right-click again
