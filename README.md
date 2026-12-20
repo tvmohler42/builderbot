@@ -250,6 +250,14 @@ loaded) and the nearest place to dig it up. Fetching, gathering and building tel
 
 
 
+
+### Creative or survival
+
+`/bot mode creative` (or say "creative mode"): the bot takes anything it needs straight from the creative menu, so
+builds, fetches and repairs never need mining or crafting. `/bot mode survival` (the default): it mines, crafts and
+collects everything itself. Only the bot's owner can switch, and server admins can forbid creative mode with
+`allowCreativeMode = false`.
+
 ### AI for everything
 
 With a cloud AI key (Claude, OpenRouter, OpenAI), every request goes to the AI brain first: it works out what you

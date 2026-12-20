@@ -215,6 +215,11 @@ public class BuilderBotEntity extends PathfinderMob {
 
     public Map<UUID, String> getTrusted() { return trusted; }
     public boolean isGuarding() { return guarding; }
+
+    /** Creative: takes what it needs from the creative menu. Survival (default): mines, crafts and collects everything. */
+    private boolean creativeMode;
+    public boolean isCreativeMode() { return creativeMode && BotConfig.ALLOW_CREATIVE.get(); }
+    public void setCreativeMode(boolean on) { creativeMode = on; }
     public boolean isAutopilot() { return autopilot; }
     public void setAutopilot(boolean on) { autopilot = on; }
     public void setGuarding(boolean on) { guarding = on; }
@@ -500,6 +505,7 @@ public class BuilderBotEntity extends PathfinderMob {
         machines.values().forEach(m -> ml.add(m.save()));
         tag.put("Machines", ml);
         tag.putInt("ArmorLevel", armorLevel);
+        tag.putBoolean("CreativeMode", creativeMode);
         tag.putInt("StrengthLevel", strengthLevel);
         CompoundTag sm = new CompoundTag();
         schematicMachines.forEach(sm::putString);
@@ -537,6 +543,7 @@ public class BuilderBotEntity extends PathfinderMob {
     public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
         armorLevel = Math.min(MAX_LEVEL, tag.getInt("ArmorLevel"));
+        creativeMode = tag.getBoolean("CreativeMode");
         strengthLevel = Math.min(MAX_LEVEL, tag.getInt("StrengthLevel"));
         applyStats();
         if (tag.contains("BotInventory", Tag.TAG_LIST)) {

@@ -202,6 +202,8 @@ public final class VoiceParser {
             return Result.cmd("help");
         }
         if (has(t, "stop", "cancel", "never mind", "nevermind", "quit it")) return Result.cmd("stop");
+        if (has(t, "creative mode", "go creative", "use creative", "switch to creative")) return Result.cmd("mode creative");
+        if (has(t, "survival mode", "go survival", "switch to survival", "no more creative")) return Result.cmd("mode survival");
         if (has(t, "upgrade your armor", "upgrade armor", "armor upgrade", "make yourself tougher", "get tougher")) return Result.cmd("upgrade armor");
         if (has(t, "upgrade your strength", "upgrade strength", "upgrade your attack", "strength upgrade", "make yourself stronger", "get stronger")) return Result.cmd("upgrade strength");
         if (has(t, "upgrades", "how strong are you", "your level", "your stats")) return Result.cmd("upgrades");

@@ -107,6 +107,20 @@ public final class BotCommands {
                             + mods.stream().map(m -> m.getDisplayName()).filter(n -> !n.equals("Minecraft") && !n.equals("Forge")).limit(12)
                             .collect(java.util.stream.Collectors.joining(", ")) + "...");
                 })))
+                .then(Commands.literal("mode")
+                        .executes(c -> withBot(c, (bot, p) -> bot.botBrain().say("I'm in " + (bot.isCreativeMode() ? "creative" : "survival")
+                                + " mode. Say \"creative mode\" or \"survival mode\" to switch.")))
+                        .then(Commands.literal("creative").executes(c -> withBot(c, (bot, p) -> {
+                            if (!bot.isOwner(p)) { bot.botBrain().say("Only my owner can switch my mode."); return; }
+                            if (!BotConfig.ALLOW_CREATIVE.get()) { bot.botBrain().say("Creative mode is turned off on this server."); return; }
+                            bot.setCreativeMode(true);
+                            bot.botBrain().say("Creative mode on: I'll take whatever I need from the creative menu, no mining or crafting.");
+                        })))
+                        .then(Commands.literal("survival").executes(c -> withBot(c, (bot, p) -> {
+                            if (!bot.isOwner(p)) { bot.botBrain().say("Only my owner can switch my mode."); return; }
+                            bot.setCreativeMode(false);
+                            bot.botBrain().say("Survival mode: I'll mine, craft and collect everything myself.");
+                        }))))
                 .then(Commands.literal("upgrades").executes(c -> withBot(c, (bot, p) -> bot.botBrain().say(bot.upgradeSummary()
                         + " Hand me the material (right-click me with it), or say \"upgrade armor\" / \"upgrade strength\" and I'll fetch or make it myself."))))
                 .then(Commands.literal("upgrade")
