@@ -36,6 +36,45 @@ public final class VoiceCall {
         return FMLPaths.CONFIGDIR.get().resolve("builderbot").resolve("vosk-model");
     }
 
+    private static final String MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip";
+
+    private static boolean hasModel(Path dir) {
+        return Files.isDirectory(dir.resolve("am")) || Files.isDirectory(dir.resolve("conf"));
+    }
+
+    /** Download the small English Vosk model and unpack it into the model folder. */
+    private static void downloadModel(Path dir) throws Exception {
+        Path tmp = Files.createTempFile("builderbot-vosk", ".zip");
+        try {
+            java.net.http.HttpClient http = java.net.http.HttpClient.newBuilder()
+                    .followRedirects(java.net.http.HttpClient.Redirect.NORMAL)
+                    .connectTimeout(java.time.Duration.ofSeconds(20)).build();
+            java.net.http.HttpResponse<Path> res = http.send(
+                    java.net.http.HttpRequest.newBuilder(java.net.URI.create(MODEL_URL)).timeout(java.time.Duration.ofMinutes(10)).GET().build(),
+                    java.net.http.HttpResponse.BodyHandlers.ofFile(tmp));
+            if (res.statusCode() != 200) throw new java.io.IOException("server said " + res.statusCode());
+            Files.createDirectories(dir);
+            Path root = dir.toAbsolutePath().normalize();
+            try (java.util.zip.ZipInputStream zin = new java.util.zip.ZipInputStream(Files.newInputStream(tmp))) {
+                java.util.zip.ZipEntry e;
+                while ((e = zin.getNextEntry()) != null) {
+                    String name = e.getName().replace('\\', '/');
+                    int slash = name.indexOf('/');
+                    if (slash < 0) continue;          // files are inside one top folder: strip it
+                    String rel = name.substring(slash + 1);
+                    if (rel.isEmpty()) continue;
+                    Path out = root.resolve(rel).normalize();
+                    if (!out.startsWith(root)) continue; // never write outside the model folder
+                    if (e.isDirectory()) { Files.createDirectories(out); continue; }
+                    Files.createDirectories(out.getParent());
+                    Files.copy(zin, out, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+        } finally {
+            Files.deleteIfExists(tmp);
+        }
+    }
+
     public static void start(@Nullable UUID linkedBot) {
         if (active) return;
         active = true;
@@ -52,11 +91,22 @@ public final class VoiceCall {
     private static void run() {
         Path dir = modelDir();
         try {
-            if (!Files.isDirectory(dir.resolve("am")) && !Files.isDirectory(dir.resolve("conf"))) {
-                post("Voice needs a one-time download: get 'vosk-model-small-en-us' from alphacephei.com/vosk/models, "
-                        + "unzip it and rename the folder to " + dir);
-                active = false;
-                return;
+            if (!hasModel(dir)) {
+                post("First call: downloading the offline voice model (about 40 MB, one time only)...");
+                try {
+                    downloadModel(dir);
+                } catch (Exception e) {
+                    post("Couldn't download the voice model (" + e.getMessage() + "). You can get 'vosk-model-small-en-us-0.15' "
+                            + "from alphacephei.com/vosk/models, unzip it and rename the folder to " + dir);
+                    active = false;
+                    return;
+                }
+                if (!hasModel(dir)) {
+                    post("The voice model download didn't look right. Delete " + dir + " and press B to try again.");
+                    active = false;
+                    return;
+                }
+                post("Voice model ready.");
             }
             if (model == null) {
                 post("Connecting the call (loading the voice model, a few seconds)...");
