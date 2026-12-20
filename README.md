@@ -251,6 +251,14 @@ loaded) and the nearest place to dig it up. Fetching, gathering and building tel
 
 
 
+
+### Hand it a schematic to build
+
+Right-click the ground with a Create schematic, move and rotate it where you want it, then right-click the bot with it:
+it builds there, piece by piece, fetching or crafting materials for the next few blocks as it goes (not all up front).
+Anything it can't get yet is skipped and retried at the end. Sneak + right-click the bot with a schematic to learn an
+existing machine instead.
+
 ### Creative or survival
 
 `/bot mode creative` (or say "creative mode"): the bot takes anything it needs straight from the creative menu, so

@@ -306,8 +306,8 @@ public class BuilderBotEntity extends PathfinderMob {
         // a placed (deployed) schematic = build it right where you positioned it.
         if (id != null && id.toString().equals("create:schematic") && held.hasTag()) {
             if (!client && player instanceof ServerPlayer sp) {
-                if (player.isShiftKeyDown() || !held.getTag().getBoolean("Deployed")) BotCommands.learnFromCreateSchematic(this, sp, held);
-                else BotCommands.buildFromCreateSchematic(this, sp, held);
+                if (player.isShiftKeyDown()) BotCommands.learnFromCreateSchematic(this, sp, held); // sneak: learn that machine
+                else BotCommands.buildFromCreateSchematic(this, sp, held);                         // build it where you placed it
             }
             return InteractionResult.sidedSuccess(client);
         }

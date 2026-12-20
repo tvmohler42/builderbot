@@ -882,7 +882,8 @@ public final class BotCommands {
     public static void buildFromCreateSchematic(BuilderBotEntity bot, ServerPlayer player, ItemStack schematic) {
         CompoundTag tag = schematic.getTag();
         if (tag == null || !tag.getBoolean("Deployed")) {
-            player.sendSystemMessage(Component.literal("[Builder Bot] Place the schematic in the world first (use it on the ground), then give it to me."));
+            player.sendSystemMessage(Component.literal("[" + bot.getName().getString() + "] Show me where to build it first: right-click the ground with the schematic, "
+                    + "move/rotate it how you like, then right-click me with it. (Sneak + right-click me with it to learn an existing machine instead.)"));
             return;
         }
         String file = tag.getString("File");
@@ -897,7 +898,10 @@ public final class BotCommands {
             player.sendSystemMessage(Component.literal("[Builder Bot] I can't find the file " + file + " in the schematics folder."));
             return;
         }
-        startBuild(bot, player, path, anchor, rot, mir);
+        bot.botBrain().setBoss(player.getUUID());
+        if (startBuild(bot, player, path, anchor, rot, mir)) {
+            bot.botBrain().say("Building it right where you placed it. I'll get the materials as I go, piece by piece.");
+        }
     }
 
     /** Learn the machine a Create schematic item shows, and find it in the world. */

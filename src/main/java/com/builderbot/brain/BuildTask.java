@@ -34,6 +34,9 @@ public class BuildTask extends Task {
 
     /** How many inventory stacks of materials to collect before placing (leaves room for tools). */
     private static final int STACK_BUDGET = 20;
+    /** Piece by piece: only get what the next few blocks need, place them, then get the next. */
+    private static final int WINDOW = 24;
+    private boolean retriedSkipped, announcedOnce;
 
     private final String name;
     private final List<Placement> order;
@@ -86,11 +89,12 @@ public class BuildTask extends Task {
         Map<Item, Integer> bill = nextBill(b);
         for (Map.Entry<Item, Integer> e : bill.entrySet()) {
             if (b.count(e.getKey()) < e.getValue()) {
-                if (!announced) {
+                if (!announced && !announcedOnce) {
                     announced = true;
-                    b.say("Getting materials: " + bill.entrySet().stream().limit(6)
+                    announcedOnce = true;
+                    b.say("Building it piece by piece: getting " + bill.entrySet().stream().limit(4)
                             .map(x -> x.getValue() + " " + BotBrain.name(x.getKey())).collect(Collectors.joining(", "))
-                            + (bill.size() > 6 ? ", ..." : ""));
+                            + (bill.size() > 4 ? ", ..." : "") + " for the first part, then I'll fetch the rest as I go.");
                 }
                 obtaining = e.getKey();
                 if (!b.push(new ObtainTask(e.getKey(), e.getValue()))) { skipped.add(e.getKey()); obtaining = null; }
@@ -105,12 +109,13 @@ public class BuildTask extends Task {
     /** Materials for the next stretch of blocks, capped so it fits in the bot's inventory. */
     private Map<Item, Integer> nextBill(BotBrain b) {
         Map<Item, Integer> bill = new LinkedHashMap<>();
-        int stacks = 0;
+        int stacks = 0, looked = 0;
         for (int i = idx; i < order.size(); i++) {
             Placement p = order.get(i);
             if (p.state().isAir() || isFreeHalf(p.state())) continue;
             Item it = itemFor(b, p);
             if (it == Items.AIR || skipped.contains(it) || isDone(b, p)) continue;
+            if (++looked > WINDOW && !b.bot.isCreativeMode()) break; // just the next few blocks
             int prev = bill.getOrDefault(it, 0);
             int max = new ItemStack(it).getMaxStackSize();
             int newStacks = stacks - ceilDiv(prev, max) + ceilDiv(prev + 1, max);
@@ -132,6 +137,14 @@ public class BuildTask extends Task {
             Placement p = order.get(idx);
             if (isDone(b, p) || shouldSkip(b, p)) { idx++; continue; }
             break;
+        }
+        if (idx >= order.size() && !skipped.isEmpty() && !retriedSkipped) {
+            retriedSkipped = true; // one more go at anything skipped (things may have changed, or the AI can help now)
+            b.say("Going back for the parts I skipped: " + skipped.stream().map(BotBrain::name).collect(Collectors.joining(", ")) + ".");
+            skipped.clear();
+            idx = 0;
+            phase = 0;
+            return Status.RUNNING;
         }
         if (idx >= order.size()) {
             String extra = skipped.isEmpty() ? "" : " Skipped: " + skipped.stream().map(BotBrain::name).collect(Collectors.joining(", ")) + ".";
