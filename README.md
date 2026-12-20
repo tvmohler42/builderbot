@@ -258,6 +258,11 @@ loaded) and the nearest place to dig it up. Fetching, gathering and building tel
 The bot carries as much as 12 chests: 324 slots, shown 54 at a time. Right-click it to open page 1, right-click again
 within 10 seconds for the next page, or use `/bot inventory <1-6>`.
 
+Don't need something it's carrying? Say "put the cobblestone away" (`/bot store minecraft:cobblestone [count]`),
+"put your stuff away" (`/bot store`: everything except its tools, weapons, armor, torches and food) or
+"put everything away" (`/bot store all`). It puts it in your approved chests and takes it back out by itself
+whenever a job needs it.
+
 ### Hand it a schematic to build
 
 Right-click the ground with a Create schematic, move and rotate it where you want it, then right-click the bot with it:

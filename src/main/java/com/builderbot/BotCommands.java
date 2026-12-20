@@ -107,6 +107,14 @@ public final class BotCommands {
                             + mods.stream().map(m -> m.getDisplayName()).filter(n -> !n.equals("Minecraft") && !n.equals("Forge")).limit(12)
                             .collect(java.util.stream.Collectors.joining(", ")) + "...");
                 })))
+                .then(Commands.literal("store")
+                        .executes(c -> withBot(c, (bot, p) -> store(bot, p, null, -1)))
+                        .then(Commands.literal("all").executes(c -> withBot(c, (bot, p) -> store(bot, p, null, -2))))
+                        .then(Commands.argument("item", ItemArgument.item(ctx))
+                                .executes(c -> withBot(c, (bot, p) -> store(bot, p, ItemArgument.getItem(c, "item").getItem(), -1)))
+                                .then(Commands.argument("count", IntegerArgumentType.integer(1, 100000))
+                                        .executes(c -> withBot(c, (bot, p) -> store(bot, p, ItemArgument.getItem(c, "item").getItem(),
+                                                IntegerArgumentType.getInteger(c, "count")))))))
                 .then(Commands.literal("inventory")
                         .executes(c -> withBot(c, (bot, p) -> bot.openInventory(p, 0)))
                         .then(Commands.argument("page", IntegerArgumentType.integer(1, BuilderBotEntity.PAGES))
@@ -822,6 +830,32 @@ public final class BotCommands {
         }
         com.builderbot.ai.AiBrain.ask(bot, p, text + (cmd.isEmpty() ? "" : "\n(The quick parser thought this means the command: " + cmd
                 + ". Use it if it fits, or do something better.)"));
+    }
+
+    /**
+     * Put things into your approved chests. No item: everything except its tools, weapons, armor, torches and food
+     * ("all" puts those away too). It takes them back out by itself whenever it needs them.
+     */
+    private static void store(BuilderBotEntity bot, ServerPlayer p, @org.jetbrains.annotations.Nullable net.minecraft.world.item.Item item, int count) {
+        BotBrain brain = bot.botBrain();
+        if (com.builderbot.brain.Storage.containers(brain).isEmpty()) {
+            brain.say("I don't have any approved chests to put things in. Say \"set home\" near your chests or mark a storage area with the remote.");
+            return;
+        }
+        java.util.Map<net.minecraft.world.item.Item, Integer> put = new java.util.LinkedHashMap<>();
+        net.minecraft.world.SimpleContainer inv = bot.getInventory();
+        for (int i = 0; i < inv.getContainerSize(); i++) {
+            ItemStack s = inv.getItem(i);
+            if (s.isEmpty()) continue;
+            if (item != null) { if (s.is(item)) put.merge(s.getItem(), s.getCount(), Integer::sum); continue; }
+            boolean keep = count != -2 && (s.isDamageableItem() || s.is(net.minecraft.world.item.Items.TORCH) || s.isEdible());
+            if (!keep) put.merge(s.getItem(), s.getCount(), Integer::sum);
+        }
+        if (item != null && count > 0) put.computeIfPresent(item, (k, v) -> Math.min(v, count));
+        if (put.isEmpty()) { brain.say(item != null ? "I don't have any " + BotBrain.name(item) + "." : "Nothing to put away."); return; }
+        int total = put.values().stream().mapToInt(Integer::intValue).sum();
+        brain.start(new com.builderbot.brain.DepositTask(put), p);
+        brain.say("Putting " + (item != null ? total + " " + BotBrain.name(item) : total + " items") + " in your chests. I'll grab them back whenever I need them.");
     }
 
     private static void supply(BuilderBotEntity bot, ServerPlayer p, @org.jetbrains.annotations.Nullable String name) {

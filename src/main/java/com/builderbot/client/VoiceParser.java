@@ -202,6 +202,15 @@ public final class VoiceParser {
             return Result.cmd("help");
         }
         if (has(t, "stop", "cancel", "never mind", "nevermind", "quit it")) return Result.cmd("stop");
+        if (has(t, "put everything away", "empty your inventory", "dump everything", "store everything", "put it all away")) return Result.cmd("store all");
+        Matcher pa = Pattern.compile("\\b(?:put|store|stash|dump)(?: (?:the|your|my|all|all the|all your))? ([a-z ]+?) (?:away|in a chest|in the chests?|in storage)\\b").matcher(t);
+        if (pa.find()) {
+            String what = pa.group(1).trim();
+            if (Set.of("stuff", "things", "items", "junk", "it", "that").contains(what)) return Result.cmd("store");
+            String id = resolveItem(what);
+            if (id != null) return Result.cmd("store " + id);
+        }
+        if (has(t, "put your stuff away", "put stuff away", "put things away", "put your things away", "tidy your inventory", "clean out your inventory")) return Result.cmd("store");
         if (has(t, "creative mode", "go creative", "use creative", "switch to creative")) return Result.cmd("mode creative");
         if (has(t, "survival mode", "go survival", "switch to survival", "no more creative")) return Result.cmd("mode survival");
         if (has(t, "upgrade your armor", "upgrade armor", "armor upgrade", "make yourself tougher", "get tougher")) return Result.cmd("upgrade armor");
