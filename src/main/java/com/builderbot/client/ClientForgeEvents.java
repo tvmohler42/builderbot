@@ -21,6 +21,22 @@ public final class ClientForgeEvents {
     private static final Set<String> RAW = Set.of("farm", "autocollect", "autocare", "learn", "forget", "maintain", "machines",
             "collect", "sort", "build", "copy", "rebuild", "improve", "undo", "ranch", "cropfarm", "tend", "autofarm", "fields", "food", "autofood", "suit", "armory", "gear", "chest", "area", "give", "feed", "equip", "trust", "untrust", "trusted", "move", "fill", "help", "guide", "protect", "unprotect", "protections", "guard", "ask", "autopilot", "get", "mine", "craft", "gather", "come", "stop", "status", "sethome", "home", "check", "name");
 
+    /** Holding the remote: sneak + scroll changes the height of the area you just made (Ctrl too = move its floor). */
+    @SubscribeEvent
+    public static void onScroll(net.minecraftforge.client.event.InputEvent.MouseScrollingEvent event) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.screen != null || !mc.player.isShiftKeyDown()) return;
+        net.minecraft.world.item.ItemStack held = mc.player.getMainHandItem();
+        if (!held.is(BuilderBotMod.REMOTE.get())) return;
+        String zone = com.builderbot.BotRemoteItem.lastZone(held);
+        if (zone == null || event.getScrollDelta() == 0) return;
+        event.setCanceled(true); // don't switch hotbar slots
+        int d = event.getScrollDelta() > 0 ? 1 : -1;
+        boolean floor = net.minecraft.client.gui.screens.Screen.hasControlDown();
+        ClientAccess.send("area " + (floor ? "floor " : "height ") + zone + " " + (d > 0 ? "+1" : "-1"),
+                com.builderbot.BotRemoteItem.linked(held));
+    }
+
     /** Bot messages go on the phone's screen, and are read out loud during a call. */
     @SubscribeEvent
     public static void onChatReceived(ClientChatReceivedEvent event) {

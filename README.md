@@ -208,6 +208,13 @@ You can also use an OpenAI key: set `aiProvider = "openai"`, `aiApiKey = "sk-...
 
 
 
+
+### Storage areas with the remote
+
+- Sneak + right-click a block for the first corner, then look at the opposite corner (up to 160 blocks away) and sneak + right-click again. Areas can be up to 512 x 512.
+- Flat selections automatically get 4 blocks of height. While holding the remote, **sneak + scroll** raises or lowers the top; **sneak + Ctrl + scroll** moves the floor. Or: `/bot area height <name> 8`.
+- `/bot sethome` also approves every chest within 24 blocks and makes a storage area called `home` around them.
+
 ### Learn a machine from a schematic
 
 Sneak + right-click the bot with a Create schematic of a machine (or `/bot learnschematic <file> [name]`).

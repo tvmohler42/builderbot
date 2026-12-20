@@ -159,8 +159,19 @@ public final class BotCommands {
                         }))))
                 .then(Commands.literal("sethome").executes(c -> withBot(c, (bot, p) -> {
                     bot.setHome(p.blockPosition());
-                    bot.botBrain().say("Home set here." + (bot.getChests().isEmpty()
-                            ? " I won't touch any chests until you approve them: look at one and say \"use this chest\", or \"use the chests around me\"." : ""));
+                    int before = bot.getChests().size();
+                    List<BlockPos> all = approveAround(bot, p.serverLevel(), p.blockPosition(), 24, 10);
+                    int added = bot.getChests().size() - before;
+                    if (all.isEmpty()) {
+                        bot.botBrain().say("Home set here. I didn't see any chests nearby; look at one and say \"use this chest\", or mark a storage area with the remote.");
+                        return;
+                    }
+                    BlockPos mn = all.stream().reduce(BotCommands::min).get(), mx = all.stream().reduce(BotCommands::max).get();
+                    com.builderbot.brain.Storage.Zone home = new com.builderbot.brain.Storage.Zone("home", mn.offset(-1, -1, -1), mx.offset(1, 2, 1));
+                    bot.getZones().removeIf(z -> z.name().equals("home"));
+                    bot.getZones().add(home);
+                    bot.botBrain().say("Home set here. I'll use the " + all.size() + " chests around it" + (added > 0 ? " (" + added + " new)" : "")
+                            + ", and made a storage area called 'home' around them, so new chests you put there count too.");
                 })))
                 .then(Commands.literal("ask").then(Commands.argument("text", StringArgumentType.greedyString())
                         .executes(c -> withBot(c, (bot, p) -> com.builderbot.ai.AiBrain.ask(bot, p, StringArgumentType.getString(c, "text"))))))
@@ -280,6 +291,14 @@ public final class BotCommands {
                                     bot.getZones().set(bot.getZones().indexOf(z), z.renamed(n));
                                     bot.botBrain().say("This area is now called '" + n + "'.");
                                 }))))
+                        .then(Commands.literal("height").then(Commands.argument("name", StringArgumentType.word())
+                                .then(Commands.argument("amount", StringArgumentType.word())
+                                        .executes(c -> withBot(c, (bot, p) -> resizeZone(bot, p, StringArgumentType.getString(c, "name"),
+                                                StringArgumentType.getString(c, "amount"), false))))))
+                        .then(Commands.literal("floor").then(Commands.argument("name", StringArgumentType.word())
+                                .then(Commands.argument("amount", StringArgumentType.word())
+                                        .executes(c -> withBot(c, (bot, p) -> resizeZone(bot, p, StringArgumentType.getString(c, "name"),
+                                                StringArgumentType.getString(c, "amount"), true))))))
                         .then(Commands.literal("list").executes(c -> withBot(c, (bot, p) -> bot.botBrain().say(bot.getZones().isEmpty()
                                 ? "No storage areas. Hold the remote and sneak + right-click two corners to make one."
                                 : "Storage areas: " + bot.getZones().stream().map(z -> "'" + z.name() + "' (" + z.min().toShortString() + " to " + z.max().toShortString() + ")")
@@ -587,19 +606,64 @@ public final class BotCommands {
                 + " and ops can build, break or open things there. Say \"guard my base\" and I'll push intruders out too.");
     }
 
-    /** Approve every chest and barrel within a radius of the player (your storage room). */
-    private static void chestArea(BuilderBotEntity bot, ServerPlayer p, int r) {
-        int added = 0;
-        BlockPos c = p.blockPosition();
-        for (BlockPos q : BlockPos.betweenClosed(c.offset(-r, -r, -r), c.offset(r, r, r))) {
-            net.minecraft.world.level.block.entity.BlockEntity be = p.serverLevel().getBlockEntity(q);
-            if (!(be instanceof net.minecraft.world.level.block.entity.ChestBlockEntity
-                    || be instanceof net.minecraft.world.level.block.entity.BarrelBlockEntity)) continue;
-            BlockPos im = q.immutable();
-            if (!bot.getChests().contains(im)) { bot.getChests().add(im); added++; }
+    /** Height: "+1"/"-1" moves the top (or the floor), a plain number sets how tall it is. Shown on the action bar. */
+    private static void resizeZone(BuilderBotEntity bot, ServerPlayer p, String name, String amount, boolean floor) {
+        String n = name.toLowerCase();
+        int i = -1;
+        for (int k = 0; k < bot.getZones().size(); k++) if (bot.getZones().get(k).name().equals(n)) i = k;
+        if (i < 0) { bot.botBrain().say("I don't have an area called " + n + "."); return; }
+        com.builderbot.brain.Storage.Zone z = bot.getZones().get(i);
+        int minY = z.min().getY(), maxY = z.max().getY();
+        int lo = p.serverLevel().getMinBuildHeight(), hi = p.serverLevel().getMaxBuildHeight() - 1;
+        try {
+            boolean rel = amount.startsWith("+") || amount.startsWith("-");
+            int v = Integer.parseInt(amount.startsWith("+") ? amount.substring(1) : amount);
+            if (floor) minY = rel ? minY + v : v;
+            else if (rel) maxY += v;
+            else maxY = minY + Math.max(1, v) - 1;
+        } catch (NumberFormatException e) {
+            bot.botBrain().say("Say a number of blocks, like 6, +1 or -1.");
+            return;
         }
+        minY = Math.max(lo, Math.min(minY, maxY));
+        maxY = Math.min(hi, Math.max(maxY, minY));
+        z = new com.builderbot.brain.Storage.Zone(z.name(), new BlockPos(z.min().getX(), minY, z.min().getZ()), new BlockPos(z.max().getX(), maxY, z.max().getZ()));
+        bot.getZones().set(i, z);
+        int chests = com.builderbot.brain.Storage.zoneContainers(p.serverLevel(), List.of(z)).size();
+        p.displayClientMessage(Component.literal("'" + z.name() + "': " + (z.max().getX() - z.min().getX() + 1) + " long, "
+                + (z.max().getZ() - z.min().getZ() + 1) + " wide, " + (maxY - minY + 1) + " tall (Y " + minY + " to " + maxY + "), " + chests + " chests")
+                .withStyle(net.minecraft.ChatFormatting.GOLD), true);
+    }
+
+    /** Approve every chest, barrel and storage block within a radius of the player (your storage room). */
+    private static void chestArea(BuilderBotEntity bot, ServerPlayer p, int r) {
+        int before = bot.getChests().size();
+        approveAround(bot, p.serverLevel(), p.blockPosition(), r, r);
+        int added = bot.getChests().size() - before;
         bot.botBrain().say(added == 0 ? "I didn't find any new chests or barrels within " + r + " blocks of you."
                 : "Approved " + added + " chests/barrels around you. I'll only use approved chests.");
+    }
+
+    /**
+     * Approve storage within r blocks sideways and h up/down. Skips anything in another player's
+     * protected area. Returns every storage block found (new or already approved).
+     */
+    private static List<BlockPos> approveAround(BuilderBotEntity bot, net.minecraft.server.level.ServerLevel l, BlockPos c, int r, int h) {
+        List<BlockPos> found = new java.util.ArrayList<>();
+        for (int cx = (c.getX() - r) >> 4; cx <= (c.getX() + r) >> 4; cx++) {
+            for (int cz = (c.getZ() - r) >> 4; cz <= (c.getZ() + r) >> 4; cz++) {
+                if (!l.hasChunk(cx, cz)) continue;
+                for (net.minecraft.world.level.block.entity.BlockEntity be : l.getChunk(cx, cz).getBlockEntities().values()) {
+                    BlockPos q = be.getBlockPos();
+                    if (Math.abs(q.getX() - c.getX()) > r || Math.abs(q.getZ() - c.getZ()) > r || Math.abs(q.getY() - c.getY()) > h) continue;
+                    if (!com.builderbot.brain.Storage.isStorageBlock(be) || !Protection.botMayEdit(l, q, bot)) continue;
+                    BlockPos im = q.immutable();
+                    found.add(im);
+                    if (!bot.getChests().contains(im)) bot.getChests().add(im);
+                }
+            }
+        }
+        return found;
     }
 
     private static final List<String> ANIMAL_LIST = List.of("cow", "sheep", "pig", "chicken", "rabbit", "goat");

@@ -245,7 +245,7 @@ public class BuilderBotEntity extends PathfinderMob {
         }
         BlockPos c1 = BotRemoteItem.corner(remote);
         if (c1 != null) {
-            net.minecraft.world.phys.HitResult hit = p.pick(24.0D, 0.0F, false);
+            net.minecraft.world.phys.HitResult hit = p.pick(BotRemoteItem.REACH, 0.0F, false);
             BlockPos to = hit instanceof net.minecraft.world.phys.BlockHitResult bhr && hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK
                     ? bhr.getBlockPos() : c1;
             com.builderbot.brain.Storage.Zone z = com.builderbot.brain.Storage.Zone.of("", c1, to);
