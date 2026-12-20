@@ -34,6 +34,7 @@ import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.ServerLevelAccessor;
 import net.minecraftforge.registries.ForgeRegistries;
@@ -98,26 +99,88 @@ public class BuilderBotEntity extends PathfinderMob {
                 .add(Attributes.ARMOR_TOUGHNESS, 12.0D);
     }
 
-    /** Built tougher than an iron golem (100 health, ~15 damage a hit): 300 health, full armor, 25 damage a punch. */
-    public static final double MAX_HP = 300.0D, ATTACK = 25.0D;
+    /** Starting stats; upgrades add to them. */
+    public static final double MAX_HP = 60.0D, ATTACK = 6.0D;
+    public static final int MAX_LEVEL = 5;
 
-    /** Bots saved by older versions keep their old base stats: bring them up to the current ones. */
-    private void upgradeStats() {
-        setBase(Attributes.MAX_HEALTH, MAX_HP);
-        setBase(Attributes.ATTACK_DAMAGE, ATTACK);
-        setBase(Attributes.ATTACK_KNOCKBACK, 1.5D);
-        setBase(Attributes.KNOCKBACK_RESISTANCE, 1.0D);
-        setBase(Attributes.ARMOR, 20.0D);
-        setBase(Attributes.ARMOR_TOUGHNESS, 12.0D);
+    private int armorLevel, strengthLevel;
+    public int getArmorLevel() { return armorLevel; }
+    public int getStrengthLevel() { return strengthLevel; }
+
+    /** What each upgrade level costs (armor: health, defense; strength: damage). Level 5 is stronger than an iron golem. */
+    public static final net.minecraft.world.item.Item[] ARMOR_COST_ITEM = {Items.IRON_BLOCK, Items.GOLD_BLOCK, Items.DIAMOND, Items.DIAMOND_BLOCK, Items.NETHERITE_INGOT};
+    public static final int[] ARMOR_COST_COUNT = {4, 4, 8, 3, 4};
+    public static final net.minecraft.world.item.Item[] STRENGTH_COST_ITEM = {Items.REDSTONE_BLOCK, Items.IRON_BLOCK, Items.DIAMOND, Items.DIAMOND_BLOCK, Items.NETHERITE_INGOT};
+    public static final int[] STRENGTH_COST_COUNT = {4, 6, 8, 2, 2};
+
+    /** Set stats from the upgrade levels: armor 5 = 300 health, full armor, no knockback; strength 5 = 25 damage. */
+    public void applyStats() {
+        double hp = MAX_HP + armorLevel * 48.0D;
+        setBase(Attributes.MAX_HEALTH, hp);
+        setBase(Attributes.ARMOR, 10.0D + armorLevel * 2.0D);
+        setBase(Attributes.ARMOR_TOUGHNESS, 4.0D + armorLevel * 1.6D);
+        setBase(Attributes.KNOCKBACK_RESISTANCE, Math.min(1.0D, 0.3D + armorLevel * 0.14D));
+        setBase(Attributes.ATTACK_DAMAGE, ATTACK + strengthLevel * 3.8D);
+        setBase(Attributes.ATTACK_KNOCKBACK, 0.5D + strengthLevel * 0.2D);
+        if (getHealth() > getMaxHealth()) setHealth(getMaxHealth());
     }
 
     private void setBase(net.minecraft.world.entity.ai.attributes.Attribute a, double v) {
         net.minecraft.world.entity.ai.attributes.AttributeInstance i = getAttribute(a);
-        if (i != null && i.getBaseValue() < v) i.setBaseValue(v);
+        if (i != null) i.setBaseValue(v);
+    }
+
+    /** Raise a track one level (armor or strength). Returns the new level, or -1 if it's maxed. */
+    public int upgrade(boolean armor) {
+        if (armor ? armorLevel >= MAX_LEVEL : strengthLevel >= MAX_LEVEL) return -1;
+        if (armor) armorLevel++; else strengthLevel++;
+        applyStats();
+        if (armor) setHealth(getMaxHealth());
+        level().playSound(null, blockPosition(), net.minecraft.sounds.SoundEvents.ANVIL_USE, net.minecraft.sounds.SoundSource.NEUTRAL, 0.8F, 1.2F);
+        if (level() instanceof net.minecraft.server.level.ServerLevel sl) {
+            sl.sendParticles(net.minecraft.core.particles.ParticleTypes.HAPPY_VILLAGER, getX(), getY() + 1, getZ(), 20, 0.4, 0.6, 0.4, 0.0);
+        }
+        return armor ? armorLevel : strengthLevel;
+    }
+
+    private boolean tryUpgradeFromHand(Player player, ItemStack held) {
+        for (int t = 0; t < 2; t++) {
+            boolean armor = t == 0;
+            int lv = armor ? armorLevel : strengthLevel;
+            if (lv >= MAX_LEVEL) continue;
+            net.minecraft.world.item.Item it = (armor ? ARMOR_COST_ITEM : STRENGTH_COST_ITEM)[lv];
+            int n = (armor ? ARMOR_COST_COUNT : STRENGTH_COST_COUNT)[lv];
+            if (!held.is(it)) continue;
+            if (held.getCount() < n && !player.isCreative()) {
+                player.sendSystemMessage(Component.literal("[" + getName().getString() + "] I need " + n + " " + it.getDescription().getString()
+                        + " for " + (armor ? "armor" : "strength") + " level " + (lv + 1) + ". You're holding " + held.getCount() + ".").withStyle(net.minecraft.ChatFormatting.YELLOW));
+                return true;
+            }
+            if (!player.isCreative()) held.shrink(n);
+            int now = upgrade(armor);
+            player.sendSystemMessage(Component.literal("[" + getName().getString() + "] " + (armor ? "Armor" : "Strength") + " upgraded to level " + now
+                    + "! " + upgradeSummary()).withStyle(net.minecraft.ChatFormatting.GREEN));
+            return true;
+        }
+        return false;
+    }
+
+    public String upgradeSummary() {
+        return "Armor level " + armorLevel + "/" + MAX_LEVEL + " (" + (int) getMaxHealth() + " health, " + (int) getArmorValue() + " armor)"
+                + nextCost(true) + ". Strength level " + strengthLevel + "/" + MAX_LEVEL + " ("
+                + (int) getAttributeValue(Attributes.ATTACK_DAMAGE) + " damage a hit)" + nextCost(false) + ".";
+    }
+
+    public String nextCost(boolean armor) {
+        int lv = armor ? armorLevel : strengthLevel;
+        if (lv >= MAX_LEVEL) return ", maxed";
+        net.minecraft.world.item.Item it = (armor ? ARMOR_COST_ITEM : STRENGTH_COST_ITEM)[lv];
+        int n = (armor ? ARMOR_COST_COUNT : STRENGTH_COST_COUNT)[lv];
+        return ", next: " + n + " " + it.getDescription().getString();
     }
 
     @Override
-    public boolean fireImmune() { return true; } // lava and fire don't hurt it (handy in the Nether)
+    public boolean fireImmune() { return armorLevel >= 3; } // armor level 3+: lava and fire don't hurt it
 
     @Override
     protected void registerGoals() {
@@ -179,7 +242,7 @@ public class BuilderBotEntity extends PathfinderMob {
     public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance difficulty, MobSpawnType reason,
                                         @Nullable SpawnGroupData data, @Nullable CompoundTag tag) {
         SpawnGroupData result = super.finalizeSpawn(level, difficulty, reason, data, tag);
-        upgradeStats();
+        applyStats();
         setHealth(getMaxHealth());
         home = blockPosition();
         homeDim = level().dimension();
@@ -201,7 +264,7 @@ public class BuilderBotEntity extends PathfinderMob {
     @Override
     protected void customServerAiStep() {
         super.customServerAiStep();
-        if (tickCount % 20 == 0 && getHealth() < getMaxHealth()) heal(getLastHurtByMob() == null ? 3.0F : 1.0F); // self-repair
+        if (tickCount % 20 == 0 && getHealth() < getMaxHealth()) heal((getLastHurtByMob() == null ? 1.0F : 0.5F) * (1 + armorLevel * 0.5F)); // self-repair
         if (tickCount % 10 == 0) showAreas();
         if (tickCount % 8 == 0) showProblems();
         if (pendingWakeUp) {
@@ -230,6 +293,9 @@ public class BuilderBotEntity extends PathfinderMob {
             }
             return InteractionResult.sidedSuccess(client);
         }
+
+        // Upgrade materials: right-click it holding the next level's material (iron blocks, diamonds, netherite...)
+        if (!client && player instanceof ServerPlayer && tryUpgradeFromHand(player, held)) return InteractionResult.SUCCESS;
 
         // Create schematic: sneak-click (or a schematic that isn't placed yet) = learn that machine and find it;
         // a placed (deployed) schematic = build it right where you positioned it.
@@ -393,10 +459,10 @@ public class BuilderBotEntity extends PathfinderMob {
     @Override
     public boolean hurt(DamageSource source, float amount) {
         if (source.is(DamageTypeTags.IS_FALL) || source.is(DamageTypes.IN_WALL) || source.is(DamageTypes.DROWN)
-                || source.is(DamageTypeTags.IS_FIRE)) {
+                || (armorLevel >= 3 && source.is(DamageTypeTags.IS_FIRE))) {
             return false;
         }
-        if (source.is(DamageTypeTags.IS_EXPLOSION)) amount *= 0.3F; // creepers barely scratch it
+        if (source.is(DamageTypeTags.IS_EXPLOSION)) amount *= 1.0F - 0.14F * armorLevel; // armor softens blasts
         // its owner and trusted friends can't hurt it by accident
         if (source.getEntity() instanceof Player pl && canControl(pl) && !pl.isCreative()) return false;
         return super.hurt(source, amount);
@@ -433,6 +499,8 @@ public class BuilderBotEntity extends PathfinderMob {
         ListTag ml = new ListTag();
         machines.values().forEach(m -> ml.add(m.save()));
         tag.put("Machines", ml);
+        tag.putInt("ArmorLevel", armorLevel);
+        tag.putInt("StrengthLevel", strengthLevel);
         CompoundTag sm = new CompoundTag();
         schematicMachines.forEach(sm::putString);
         tag.put("SchematicMachines", sm);
@@ -468,7 +536,9 @@ public class BuilderBotEntity extends PathfinderMob {
     @Override
     public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
-        upgradeStats();
+        armorLevel = Math.min(MAX_LEVEL, tag.getInt("ArmorLevel"));
+        strengthLevel = Math.min(MAX_LEVEL, tag.getInt("StrengthLevel"));
+        applyStats();
         if (tag.contains("BotInventory", Tag.TAG_LIST)) {
             inventory.fromTag(tag.getList("BotInventory", Tag.TAG_COMPOUND));
         }

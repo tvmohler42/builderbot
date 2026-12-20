@@ -202,6 +202,9 @@ public final class VoiceParser {
             return Result.cmd("help");
         }
         if (has(t, "stop", "cancel", "never mind", "nevermind", "quit it")) return Result.cmd("stop");
+        if (has(t, "upgrade your armor", "upgrade armor", "armor upgrade", "make yourself tougher", "get tougher")) return Result.cmd("upgrade armor");
+        if (has(t, "upgrade your strength", "upgrade strength", "upgrade your attack", "strength upgrade", "make yourself stronger", "get stronger")) return Result.cmd("upgrade strength");
+        if (has(t, "upgrades", "how strong are you", "your level", "your stats")) return Result.cmd("upgrades");
         if (has(t, "supply", "refuel", "fuel the", "feed the burner", "feed the blaze", "blaze burner", "add material", "add materials",
                 "fill the machine", "fill up the machine", "feed my machine", "feed the machine")) {
             Matcher sm = Pattern.compile("\\b(?:supply|refuel|fuel|fill up|fill)(?: up)?(?: my| the)? ([a-z0-9]+)(?: machine)?\\b").matcher(t);

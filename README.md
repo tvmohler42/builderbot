@@ -215,13 +215,24 @@ You can also use an OpenAI key: set `aiProvider = "openai"`, `aiApiKey = "sk-...
 
 
 
-### Tough as nails
+### Upgrades: make it tougher and stronger
 
-300 health (an iron golem has 100), full armor, immune to knockback, fire, lava, falling and drowning, and explosions
-only do a third of their damage. It repairs itself (fast when out of combat), punches for 25 (more with a sword or
-axe in its inventory) and tosses mobs like a golem. It hits back at anything that attacks it and protects you from
-monsters nearby. It never hurts players (it shoves them away), pets, villagers or golems, and leaves endermen and
-piglins alone unless they start it. You and trusted players can't hurt it by accident.
+It starts as a sturdy helper (60 health, 6 damage) and gets stronger with upgrades. Right-click it holding the
+material for the next level, or say "upgrade armor" / "upgrade strength" and it fetches or makes the material itself
+(from your approved chests, crafting or mining). `/bot upgrades` shows its levels and what's next.
+
+| Level | Armor (health, defense) | Strength (damage) |
+|---|---|---|
+| 1 | 4 iron blocks | 4 redstone blocks |
+| 2 | 4 gold blocks | 6 iron blocks |
+| 3 | 8 diamonds (also: immune to fire and lava) | 8 diamonds |
+| 4 | 3 diamond blocks | 2 diamond blocks |
+| 5 | 4 netherite ingots | 2 netherite ingots |
+
+Maxed out: 300 health, full armor, no knockback, explosions do a third of their damage, fast self-repair, and 25 damage
+a punch (an iron golem has 100 health and hits for about 15). At every level it hits back at anything that attacks
+it and protects you from monsters nearby. It never hurts players (it shoves them away), pets, villagers or golems,
+and leaves endermen and piglins alone unless they start it. You and trusted players can't hurt it by accident.
 
 ### Learn any machine and build it anywhere
 
