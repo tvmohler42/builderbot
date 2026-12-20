@@ -67,6 +67,10 @@ public class ObtainTask extends Task {
             }
             choiceIdx = 0;
         }
+        if (choiceIdx >= choices.size() && allowAi && !aiTried && com.builderbot.ai.AiBrain.enabled() && b.boss() != null) {
+            aiTried = true; // the planner is stuck: let the AI brain work out a way
+            if (b.push(new AiSolveTask(item, target, Planner.whyNot(b, item)))) { phase = 2; return Status.RUNNING; }
+        }
         if (choiceIdx >= choices.size()) {
             String why = choices.isEmpty()
                     ? "I can't get " + BotBrain.name(item) + ": " + Planner.whyNot(b, item) + ". Put some in my inventory or an approved chest and I'll carry on."
@@ -113,6 +117,11 @@ public class ObtainTask extends Task {
         if (info.nether()) return DimensionTripTask.nether(b, item, target);
         return null;
     }
+
+    private boolean allowAi = true, aiTried;
+
+    /** Don't ask the AI brain for help with this one (used for the AI's own shopping list, so it can't loop). */
+    public ObtainTask noAi() { this.allowAi = false; return this; }
 
     @Override
     public String describe() {

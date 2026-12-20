@@ -42,6 +42,8 @@ public final class AiBrain {
     /** Recent conversation per bot (plain text turns), so follow-up questions make sense. */
     private static final Map<UUID, Deque<JsonObject>> HISTORY = new ConcurrentHashMap<>();
     private static final Set<UUID> BUSY = ConcurrentHashMap.newKeySet();
+    /** Bots whose AI is working out a plan (it may look things up, but not run commands, and stays quiet). */
+    static final Set<UUID> PLAN_MODE = ConcurrentHashMap.newKeySet();
 
     /**
      * Which brain to use. "auto" (the default): with no key, the free Ollama brain on this PC; with an
@@ -98,6 +100,33 @@ public final class AiBrain {
         run(bot, player, prompt, true);
     }
 
+    /**
+     * Ask the AI to work something out (e.g. how to get an item the planner couldn't) and hand back its
+     * answer instead of saying it. It can use the look-up tools but not run commands. Completes with null
+     * if the AI is off or busy.
+     */
+    public static CompletableFuture<String> solve(BuilderBotEntity bot, ServerPlayer player, String prompt) {
+        if (!enabled()) return CompletableFuture.completedFuture(null);
+        UUID botId = bot.getUUID();
+        if (!BUSY.add(botId)) return CompletableFuture.completedFuture(null);
+        MinecraftServer server = player.getServer();
+        UUID playerId = player.getUUID();
+        String system = AiTools.systemPrompt(bot, player);
+        PLAN_MODE.add(botId);
+        return CompletableFuture.supplyAsync(() -> {
+            try {
+                return openAiStyle() ? conversationOpenAi(server, botId, playerId, system, prompt, true)
+                        : conversation(server, botId, playerId, system, prompt, true, true);
+            } catch (Exception e) {
+                BuilderBotMod.LOG.warn("Builder Bot AI plan failed", e);
+                return null;
+            } finally {
+                PLAN_MODE.remove(botId);
+                BUSY.remove(botId);
+            }
+        });
+    }
+
     private static void run(BuilderBotEntity bot, ServerPlayer player, String text, boolean automatic) {
         UUID botId = bot.getUUID();
         if (!BUSY.add(botId)) {
@@ -110,7 +139,7 @@ public final class AiBrain {
         if (!automatic) bot.botBrain().setBoss(playerId);
         CompletableFuture.runAsync(() -> {
             try {
-                conversation(server, botId, playerId, system, text, automatic);
+                conversation(server, botId, playerId, system, text, automatic, false);
             } catch (Exception e) {
                 BuilderBotMod.LOG.warn("Builder Bot AI request failed", e);
                 say(server, botId, playerId, "My AI brain couldn't answer (" + friendly(e) + ").");
@@ -120,10 +149,9 @@ public final class AiBrain {
         });
     }
 
-    private static void conversation(MinecraftServer server, UUID botId, UUID playerId, String system, String text, boolean automatic) throws Exception {
+    private static String conversation(MinecraftServer server, UUID botId, UUID playerId, String system, String text, boolean automatic, boolean quiet) throws Exception {
         if (openAiStyle()) {
-            conversationOpenAi(server, botId, playerId, system, text);
-            return;
+            return conversationOpenAi(server, botId, playerId, system, text, quiet);
         }
         Deque<JsonObject> hist = HISTORY.computeIfAbsent(botId, k -> new ArrayDeque<>());
         JsonArray messages = new JsonArray();
@@ -150,7 +178,7 @@ public final class AiBrain {
                 else if (type.equals("tool_use")) toolUses.add(block);
             }
             if (toolUses.isEmpty()) break;
-            if (finalText.length() > 0 && step < MAX_STEPS - 1) say(server, botId, playerId, finalText.toString().trim()); // thinking out loud
+            if (!quiet && finalText.length() > 0 && step < MAX_STEPS - 1) say(server, botId, playerId, finalText.toString().trim()); // thinking out loud
 
             JsonArray results = new JsonArray();
             for (JsonObject use : toolUses) {
@@ -176,17 +204,19 @@ public final class AiBrain {
         }
 
         String answer = finalText.toString().trim();
+        if (quiet) return answer;
         if (!answer.isEmpty()) say(server, botId, playerId, answer);
         synchronized (hist) {
             hist.add(textMessage("user", text));
             hist.add(textMessage("assistant", answer.isEmpty() ? "(done)" : answer));
             while (hist.size() > 16) hist.removeFirst();
         }
+        return answer;
     }
 
     // ------------------------------------------------------------------ OpenAI-style (Ollama / LM Studio / OpenAI)
 
-    private static void conversationOpenAi(MinecraftServer server, UUID botId, UUID playerId, String system, String text) throws Exception {
+    private static String conversationOpenAi(MinecraftServer server, UUID botId, UUID playerId, String system, String text, boolean quiet) throws Exception {
         Deque<JsonObject> hist = HISTORY.computeIfAbsent(botId, k -> new ArrayDeque<>());
         JsonArray messages = new JsonArray();
         messages.add(textMessage("system", system));
@@ -225,7 +255,7 @@ public final class AiBrain {
                 answer = content;
                 break;
             }
-            if (!content.isBlank()) say(server, botId, playerId, content.trim());
+            if (!quiet && !content.isBlank()) say(server, botId, playerId, content.trim());
             for (JsonElement el : calls) {
                 JsonObject call = el.getAsJsonObject();
                 JsonObject fn = call.getAsJsonObject("function");
@@ -253,12 +283,14 @@ public final class AiBrain {
             }
         }
         answer = answer.trim();
+        if (quiet) return answer;
         if (!answer.isEmpty()) say(server, botId, playerId, answer);
         synchronized (hist) {
             hist.add(textMessage("user", text));
             hist.add(textMessage("assistant", answer.isEmpty() ? "(done)" : answer));
             while (hist.size() > 16) hist.removeFirst();
         }
+        return answer;
     }
 
     /** POST JSON and parse the reply. Anthropic uses x-api-key; OpenAI-style uses a Bearer token (optional for local). */

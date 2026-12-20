@@ -248,6 +248,14 @@ and saves it as a schematic (`coal.nbt`) even if there never was one. Then look 
 loaded) and the nearest place to dig it up. Fetching, gathering and building teleport straight to anything more than
 24 blocks away (`teleportDistance` in the config), and gathering searches the whole loaded world, not just nearby.
 
+
+### When it doesn't know, it asks its AI brain
+
+If the recipe planner can't find a way to get something (for a build, a fetch, a craft, anything), the bot asks the
+AI brain, which looks up the modpack's recipes and items and comes back with a shopping list: what to mine, craft or
+collect first. The bot gathers that, then makes the item and carries on. Sentences the simple voice/chat rules don't
+understand go to the AI brain too. With the AI turned off (`aiProvider = "off"`), it tells you what's missing instead.
+
 ### It can make anything in the pack
 
 The bot reads every recipe in the modpack (vanilla, Create and every other mod) and works out the whole chain itself.

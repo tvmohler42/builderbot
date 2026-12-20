@@ -131,6 +131,7 @@ final class AiTools {
         ServerLevel l = (ServerLevel) bot.level();
         switch (name) {
             case "run_command": {
+                if (AiBrain.PLAN_MODE.contains(botId)) return "Not now: you're only making a plan. Answer with the JSON plan instead.";
                 String cmd = in.has("command") ? in.get("command").getAsString().trim() : "";
                 if (cmd.startsWith("/")) cmd = cmd.substring(1);
                 if (cmd.startsWith("bot ")) cmd = cmd.substring(4);

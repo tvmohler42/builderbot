@@ -270,9 +270,9 @@ public final class VoiceCall {
                 }
                 RemoteScreen.log("You: \"" + text + "\"");
                 ClientAccess.send("ask " + text, to); // the AI brain answers anything else
-            } else if (r.error() != null) {
-                RemoteScreen.log("You: \"" + text + "\" (" + r.error() + ")");
-                speak(r.error());
+            } else if (r.error() != null) { // the simple rules didn't get it: let the AI brain work it out
+                RemoteScreen.log("You: \"" + text + "\"");
+                ClientAccess.send("ask " + text, to);
             }
             // with no name set, other talk is ignored (so normal chatter isn't sent anywhere)
         });
