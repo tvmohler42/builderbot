@@ -73,6 +73,16 @@ public final class AiBrain {
         return !BotConfig.AI_KEY.get().isBlank();
     }
 
+    /** Chat address: an OpenRouter key (sk-or-...) goes to OpenRouter unless you set aiUrl to something else. */
+    private static String url() {
+        String u = BotConfig.AI_URL.get().trim();
+        String key = BotConfig.AI_KEY.get().trim();
+        if (key.startsWith("sk-or-") && (u.isEmpty() || u.contains("localhost") || u.contains("127.0.0.1"))) {
+            return "https://openrouter.ai/api/v1/chat/completions";
+        }
+        return u;
+    }
+
     private static String model() {
         String m = BotConfig.AI_MODEL.get().trim();
         if ((provider().equals("local") || provider().equals("ollama")) && m.startsWith("claude")) return "qwen2.5:7b";
@@ -244,9 +254,10 @@ public final class AiBrain {
             body.addProperty("model", model());
             body.add("messages", messages);
             body.add("tools", tools);
-            body.addProperty("max_tokens", 1500);
-            body.addProperty("temperature", 0.2); // small local models make fewer things up when calm
-            JsonObject resp = post(BotConfig.AI_URL.get().trim(), body, false);
+            boolean local = provider().equals("local") || provider().equals("ollama");
+            body.addProperty("max_tokens", local ? 1500 : 6000); // reasoning models need room to think
+            if (local) body.addProperty("temperature", 0.2); // small local models make fewer things up when calm
+            JsonObject resp = post(url(), body, false);
             JsonObject msg = resp.getAsJsonArray("choices").get(0).getAsJsonObject().getAsJsonObject("message");
             messages.add(msg);
             String content = msg.has("content") && !msg.get("content").isJsonNull() ? msg.get("content").getAsString() : "";
@@ -315,7 +326,10 @@ public final class AiBrain {
             } catch (Exception ignored) {
             }
             if (res.statusCode() == 401) msg = "the API key was rejected. Check aiApiKey in the config";
-            if (res.statusCode() == 404 && !anthropic) msg = "model '" + model() + "' not found. Run: ollama pull " + model();
+            if (res.statusCode() == 404 && !anthropic) msg = url().contains("localhost") || url().contains("11434")
+                    ? "model '" + model() + "' not found. Run: ollama pull " + model()
+                    : "model '" + model() + "' not found. Check aiModel in the config";
+            if (res.statusCode() == 402) msg = "out of credits on the AI service";
             throw new RuntimeException("HTTP " + res.statusCode() + ": " + msg);
         }
         return GSON.fromJson(res.body(), JsonObject.class);
@@ -379,7 +393,7 @@ public final class AiBrain {
         while (c.getCause() != null && c.getMessage() == null) c = c.getCause();
         String m = c.getMessage() == null ? c.getClass().getSimpleName() : c.getMessage();
         if (c instanceof java.net.ConnectException || m.contains("Connection refused")) {
-            return openAiStyle() ? "can't reach the AI at " + BotConfig.AI_URL.get() + ". Is Ollama running?" : "can't reach Anthropic. Check the internet";
+            return openAiStyle() ? "can't reach the AI at " + url() + (url().contains("localhost") ? ". Is Ollama running?" : ". Check the internet") : "can't reach Anthropic. Check the internet";
         }
         if (m.contains("UnknownHost")) return "no internet connection";
         if (c instanceof java.net.http.HttpTimeoutException) return "the AI took too long to answer";
