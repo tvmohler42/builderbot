@@ -1,0 +1,12 @@
+# Only needed if you deploy from the command line with `npx wrangler deploy`.
+name = "builderbot-brain"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+MODEL = "anthropic/claude-sonnet-5.5"
+DAILY_LIMIT = "20"
+
+[[kv_namespaces]]
+binding = "USAGE"
+id = "PUT-YOUR-KV-NAMESPACE-ID-HERE"

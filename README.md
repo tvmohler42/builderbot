@@ -205,6 +205,13 @@ You can also use an OpenAI key: set `aiProvider = "openai"`, `aiApiKey = "sk-...
 
 **Keep the key secret.** Anyone who has it can spend money on your Anthropic account, so don't share your config folder. What you say to the bot, plus what it can see of your machines and storage, is sent to Anthropic to answer you.
 
+
+### Shared brain for your friends
+
+Want your friends' bots to use your AI without their own key? Run the small free brain server in
+[`brain-server/`](brain-server/README.md). It keeps your OpenRouter key secret, only answers servers
+with your password, and has a daily spending limit.
+
 ## Autopilot
 
 "Autopilot on" (`/bot autopilot on`) has the bot look after everything on its own:
