@@ -100,6 +100,13 @@ public final class BotCommands {
                                 .then(Commands.argument("count", IntegerArgumentType.integer(1, 1728))
                                         .executes(c -> get(c, IntegerArgumentType.getInteger(c, "count"), true)))))
                 .then(Commands.literal("come").executes(BotCommands::come))
+                .then(Commands.literal("mods").executes(c -> withBot(c, (bot, p) -> {
+                    var mods = net.minecraftforge.fml.ModList.get().getMods();
+                    bot.botBrain().say("I know all " + mods.size() + " mods in this pack (" + net.minecraft.core.registries.BuiltInRegistries.ITEM.size()
+                            + " items, " + p.server.getRecipeManager().getRecipes().size() + " recipes), and I can craft and process with any of them. Some: "
+                            + mods.stream().map(m -> m.getDisplayName()).filter(n -> !n.equals("Minecraft") && !n.equals("Forge")).limit(12)
+                            .collect(java.util.stream.Collectors.joining(", ")) + "...");
+                })))
                 .then(Commands.literal("tp").executes(c -> withBot(c, (bot, p) -> {
                     bot.botBrain().stop();
                     bot.botBrain().say("Teleporting to you!");
@@ -743,7 +750,16 @@ public final class BotCommands {
         String name = StringArgumentType.getString(c, "schematic");
         Path file = Schematics.resolve(name, player.getGameProfile().getName());
         if (file == null) {
-            c.getSource().sendFailure(Component.literal("No schematic called '" + name + "' in your schematics folder. Try /bot schematics"));
+            bot.botBrain().setBoss(player.getUUID());
+            String[] words = name.toLowerCase().split("[^a-z0-9]+");
+            List<String> close = Schematics.list().stream().filter(s -> {
+                String n = s.toLowerCase();
+                for (String w : words) if (w.length() >= 3 && n.contains(w)) return true;
+                return false;
+            }).limit(5).toList();
+            bot.botBrain().say("I don't have a schematic for " + name + "." + (close.isEmpty() ? "" : " Did you mean: " + String.join(", ", close) + "?")
+                    + " I can build anything from a schematic and I'll gather all the materials myself. Download one (createmod.com has lots of Create designs),"
+                    + " put the .nbt file in the schematics folder, and ask me again.");
             return 0;
         }
         return startBuild(bot, player, file, player.blockPosition(), rotation(degrees), Mirror.NONE) ? 1 : 0;

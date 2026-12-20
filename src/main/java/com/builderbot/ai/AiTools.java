@@ -47,6 +47,10 @@ final class AiTools {
                 .append("(no made-up water, digging or trips). If you're not sure what the player wants, ask one short question instead of guessing. ")
                 .append("Player speech comes from a voice recognizer and may have wrong words: pick the command that best fits the sound of it ")
                 .append("(e.g. \"sort my chest\" = sort, \"come hear\" = come, \"get me dime ends\" = get minecraft:diamond).\n\n");
+        s.append("This modpack has ").append(net.minecraftforge.fml.ModList.get().size()).append(" mods. Use list_mods, search_items and how_to_make ")
+                .append("to know what's installed and how things are made; the bot can craft and process with any mod's recipes. ")
+                .append("To build something (\"build me an iron farm\"), check list_schematics and run 'build <name>'; it gathers the materials itself. ")
+                .append("If there's no schematic for it, say so and suggest downloading one (createmod.com) into the schematics folder.\n\n");
         s.append("Commands for run_command (without the /bot prefix):\n")
                 .append("get <item_id> [count] (fetch/craft/mine and hand over) | give <player> <item_id> [count] | mine <item_id> [count] (mining trip) | craft <item_id> [count] (keep in bot)\n")
                 .append("food [count] | feed <player> | suit | gear <what, e.g. minecraft:diamond_sword, shield> | equip <player> <what|suit>\n")
@@ -100,6 +104,13 @@ final class AiTools {
                 "{\"type\":\"object\",\"properties\":{\"x\":{\"type\":\"integer\"},\"y\":{\"type\":\"integer\"},\"z\":{\"type\":\"integer\"},\"radius\":{\"type\":\"integer\",\"description\":\"1-12, default 6\"}},\"required\":[\"x\",\"y\",\"z\"]}"));
         tools.add(tool("find_items", "How many of an item are in the bot's inventory and the approved storage chests.",
                 "{\"type\":\"object\",\"properties\":{\"item\":{\"type\":\"string\",\"description\":\"item id like minecraft:diamond\"}},\"required\":[\"item\"]}"));
+        tools.add(tool("list_mods", "Every mod installed in this modpack, with how many items each adds.", "{\"type\":\"object\",\"properties\":{}}"));
+        tools.add(tool("search_items", "Find item ids from any installed mod by name (e.g. 'andesite casing' -> create:andesite_casing).",
+                "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"]}"));
+        tools.add(tool("how_to_make", "The recipes in this modpack that make an item (crafting, smelting, Create crushing/pressing/mixing, other mods), with ingredients.",
+                "{\"type\":\"object\",\"properties\":{\"item\":{\"type\":\"string\",\"description\":\"item id\"}},\"required\":[\"item\"]}"));
+        tools.add(tool("list_schematics", "Schematic files the bot can build (it gathers all the materials itself). Use with run_command 'build <name>'.",
+                "{\"type\":\"object\",\"properties\":{}}"));
         return tools;
     }
 
@@ -180,6 +191,60 @@ final class AiTools {
                     if (h != null) inStorage += MachineDoctor.countIn(h, it);
                 }
                 return BotBrain.name(it) + ": " + inBot + " in my inventory, " + inStorage + " in approved storage.";
+            }
+            case "list_mods": {
+                Map<String, Integer> items = new java.util.HashMap<>();
+                for (ResourceLocation id : BuiltInRegistries.ITEM.keySet()) items.merge(id.getNamespace(), 1, Integer::sum);
+                StringBuilder sb = new StringBuilder();
+                for (net.minecraftforge.forgespi.language.IModInfo m : net.minecraftforge.fml.ModList.get().getMods()) {
+                    sb.append(m.getDisplayName()).append(" (").append(m.getModId()).append(", ")
+                            .append(items.getOrDefault(m.getModId(), 0)).append(" items); ");
+                }
+                return sb.toString();
+            }
+            case "search_items": {
+                String q = in.has("query") ? in.get("query").getAsString().toLowerCase().trim() : "";
+                if (q.isEmpty()) return "Say what to look for.";
+                String[] words = q.split("\\s+");
+                StringBuilder sb = new StringBuilder();
+                int n = 0;
+                for (Item it : BuiltInRegistries.ITEM) {
+                    String id = BuiltInRegistries.ITEM.getKey(it).toString();
+                    String hay = (id + " " + BotBrain.name(it)).toLowerCase().replace('_', ' ');
+                    boolean all = true;
+                    for (String w : words) if (!hay.contains(w)) { all = false; break; }
+                    if (!all) continue;
+                    sb.append(id).append(" = ").append(BotBrain.name(it)).append("; ");
+                    if (++n >= 25) { sb.append("(more...)"); break; }
+                }
+                return n == 0 ? "No items match '" + q + "'." : sb.toString();
+            }
+            case "how_to_make": {
+                ResourceLocation id = ResourceLocation.tryParse(in.has("item") ? in.get("item").getAsString() : "");
+                Item it = id == null ? Items.AIR : BuiltInRegistries.ITEM.get(id);
+                if (it == Items.AIR) return "Unknown item id. Use search_items first.";
+                StringBuilder sb = new StringBuilder();
+                int n = 0;
+                for (net.minecraft.world.item.crafting.Recipe<?> r : server.getRecipeManager().getRecipes()) {
+                    ItemStack out;
+                    try { out = r.getResultItem(server.registryAccess()); } catch (Exception e) { continue; }
+                    if (out == null || out.getItem() != it) continue;
+                    ResourceLocation type = BuiltInRegistries.RECIPE_TYPE.getKey(r.getType());
+                    sb.append(type == null ? "recipe" : type.toString()).append(": ");
+                    java.util.Map<String, Integer> ing = new java.util.LinkedHashMap<>();
+                    for (net.minecraft.world.item.crafting.Ingredient g : r.getIngredients()) {
+                        ItemStack[] opts = g.getItems();
+                        if (opts.length > 0) ing.merge(BotBrain.name(opts[0].getItem()) + (opts.length > 1 ? " (or similar)" : ""), 1, Integer::sum);
+                    }
+                    sb.append(ing.isEmpty() ? "(special)" : ing.entrySet().stream().map(e -> e.getValue() + "x " + e.getKey())
+                            .collect(java.util.stream.Collectors.joining(", "))).append(" -> ").append(out.getCount()).append("; ");
+                    if (++n >= 8) break;
+                }
+                return n == 0 ? "No recipe makes " + BotBrain.name(it) + " (it has to be found, mined or farmed)." : sb.toString();
+            }
+            case "list_schematics": {
+                List<String> s = com.builderbot.Schematics.list();
+                return s.isEmpty() ? "No schematics yet. The player can put .nbt files in the schematics folder (createmod.com has lots)." : String.join(", ", s);
             }
             default:
                 return "Unknown tool.";

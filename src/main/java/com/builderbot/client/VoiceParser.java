@@ -232,6 +232,10 @@ public final class VoiceParser {
                 if (Set.of("crop", "veggie", "vegetable").contains(c)) c = "wheat";
                 return Result.cmd("cropfarm " + c);
             }
+            // anything else ("build me an iron farm"): build it from a schematic
+            if (!Set.of("my", "the", "your", "this", "that").contains(w) && !has(t, "better", "faster", "smoother", "run ", "work")) {
+                return Result.cmd("build \"" + w + " farm\"");
+            }
         }
         if (has(t, "tend", "breed", "harvest the crops", "harvest my crops", "harvest", "replant", "feed the animals", "chores")) {
             return Result.cmd("tend");
@@ -269,7 +273,7 @@ public final class VoiceParser {
 
         Matcher bm = BUILD.matcher(t);
         if (bm.find()) {
-            String what = bm.group(1).replaceAll("\\b(here|now|please|for me)\\b", "").trim();
+            String what = bm.group(1).replaceAll("^(me|us) (an? |the |some )?", "").replaceAll("\\b(here|now|please|for me)\\b", "").trim();
             if (!what.isEmpty()) return Result.cmd("build \"" + what.replace("\"", "") + "\"");
         }
 
