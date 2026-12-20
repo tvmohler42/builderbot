@@ -31,9 +31,7 @@ public class ObtainTask extends Task {
         int need = target - have;
         if (b.bot.isCreativeMode()) { // creative: straight from the creative menu
             b.add(new net.minecraft.world.item.ItemStack(item, need));
-            if (b.level() instanceof net.minecraft.server.level.ServerLevel sl) {
-                sl.sendParticles(net.minecraft.core.particles.ParticleTypes.END_ROD, b.bot.getX(), b.bot.getY() + 1.2, b.bot.getZ(), 6, 0.3, 0.4, 0.3, 0.02);
-            }
+            b.level().sendParticles(net.minecraft.core.particles.ParticleTypes.END_ROD, b.bot.getX(), b.bot.getY() + 1.2, b.bot.getZ(), 6, 0.3, 0.4, 0.3, 0.02);
             return Status.DONE;
         }
 
