@@ -47,7 +47,22 @@ import java.util.Map;
 import java.util.UUID;
 
 public class BuilderBotEntity extends PathfinderMob {
-    private final SimpleContainer inventory = new SimpleContainer(27);
+    /** As big as 12 chests (324 slots), shown 54 at a time. */
+    public static final int INVENTORY_SIZE = 324, PAGES = INVENTORY_SIZE / InventoryPage.SIZE;
+    private final SimpleContainer inventory = new SimpleContainer(INVENTORY_SIZE);
+    private int lastPage = -1;
+    private long lastPageAt;
+
+    /** Show one page (0-based) of the inventory to a player. */
+    public void openInventory(Player player, int page) {
+        int pg = Math.floorMod(page, PAGES);
+        lastPage = pg;
+        lastPageAt = level().getGameTime();
+        int used = 0;
+        for (int i = 0; i < inventory.getContainerSize(); i++) if (!inventory.getItem(i).isEmpty()) used++;
+        Component title = Component.literal(getName().getString() + " - page " + (pg + 1) + "/" + PAGES + " (" + used + "/" + INVENTORY_SIZE + " slots used)");
+        player.openMenu(new SimpleMenuProvider((id2, playerInv, p) -> ChestMenu.sixRows(id2, playerInv, new InventoryPage(inventory, pg)), title));
+    }
     private BotBrain botBrain = new BotBrain(this);
 
     private UUID owner;
@@ -312,10 +327,11 @@ public class BuilderBotEntity extends PathfinderMob {
             return InteractionResult.sidedSuccess(client);
         }
 
-        if (!client) {
-            player.openMenu(new SimpleMenuProvider(
-                    (id2, playerInv, p) -> ChestMenu.threeRows(id2, playerInv, inventory),
-                    getDisplayName()));
+        if (!client) { // right-click again within 10 seconds for the next page
+            boolean next = lastPage >= 0 && level().getGameTime() - lastPageAt < 200;
+            openInventory(player, next ? lastPage + 1 : 0);
+            if (!next) player.sendSystemMessage(Component.literal("[" + getName().getString() + "] Right-click me again for the next page, or /bot inventory <1-" + PAGES + ">.")
+                    .withStyle(net.minecraft.ChatFormatting.GRAY));
         }
         return InteractionResult.sidedSuccess(client);
     }

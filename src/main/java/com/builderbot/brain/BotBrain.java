@@ -363,7 +363,7 @@ public class BotBrain {
             }
             int looseStacks = (int) java.util.stream.IntStream.range(0, inv().getContainerSize())
                     .filter(i -> !inv().getItem(i).isEmpty() && !inv().getItem(i).isDamageableItem()).count();
-            if (looseStacks >= 6 && !Storage.containers(this).isEmpty()) {
+            if (looseStacks >= 60 && !Storage.containers(this).isEmpty()) { // plenty of room now: tidy up less often
                 start(new DepositTask(loose), ownerId);
                 return;
             }

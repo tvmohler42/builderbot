@@ -252,6 +252,12 @@ loaded) and the nearest place to dig it up. Fetching, gathering and building tel
 
 
 
+
+### Giant inventory
+
+The bot carries as much as 12 chests: 324 slots, shown 54 at a time. Right-click it to open page 1, right-click again
+within 10 seconds for the next page, or use `/bot inventory <1-6>`.
+
 ### Hand it a schematic to build
 
 Right-click the ground with a Create schematic, move and rotate it where you want it, then right-click the bot with it:

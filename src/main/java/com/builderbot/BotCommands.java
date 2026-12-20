@@ -107,6 +107,10 @@ public final class BotCommands {
                             + mods.stream().map(m -> m.getDisplayName()).filter(n -> !n.equals("Minecraft") && !n.equals("Forge")).limit(12)
                             .collect(java.util.stream.Collectors.joining(", ")) + "...");
                 })))
+                .then(Commands.literal("inventory")
+                        .executes(c -> withBot(c, (bot, p) -> bot.openInventory(p, 0)))
+                        .then(Commands.argument("page", IntegerArgumentType.integer(1, BuilderBotEntity.PAGES))
+                                .executes(c -> withBot(c, (bot, p) -> bot.openInventory(p, IntegerArgumentType.getInteger(c, "page") - 1)))))
                 .then(Commands.literal("mode")
                         .executes(c -> withBot(c, (bot, p) -> bot.botBrain().say("I'm in " + (bot.isCreativeMode() ? "creative" : "survival")
                                 + " mode. Say \"creative mode\" or \"survival mode\" to switch.")))
