@@ -25,7 +25,16 @@ public record LearnedMachine(String name, BlockPos center, int radius, int minY,
                              Map<BlockPos, CompoundTag> data,
                              Map<BlockPos, Set<Item>> inputs,
                              List<BlockPos> outputs,
-                             String summary) {
+                             String summary,
+                             int rate,                      // items per minute it made while I watched (-1 = never watched)
+                             List<BlockPos> watched,        // every container in the machine (only read, to see if it's producing)
+                             Map<BlockPos, Item> held) {    // what each deployer was holding
+
+    /** Same machine with what was seen while watching it run. */
+    public LearnedMachine withWatch(int newRate, String newSummary) {
+        return new LearnedMachine(name, center, radius, minY, blocks, data, inputs, outputs, newSummary, newRate, watched, held);
+    }
+
 
     public CompoundTag save() {
         CompoundTag t = new CompoundTag();
@@ -55,6 +64,16 @@ public record LearnedMachine(String name, BlockPos center, int radius, int minY,
         });
         t.put("Inputs", in);
         t.putLongArray("Outputs", outputs.stream().mapToLong(BlockPos::asLong).toArray());
+        t.putInt("Rate", rate);
+        t.putLongArray("Watched", watched.stream().mapToLong(BlockPos::asLong).toArray());
+        ListTag hl = new ListTag();
+        held.forEach((p, it) -> {
+            CompoundTag e = new CompoundTag();
+            e.putLong("P", p.asLong());
+            e.putString("I", BuiltInRegistries.ITEM.getKey(it).toString());
+            hl.add(e);
+        });
+        t.put("Held", hl);
         return t;
     }
 
@@ -84,7 +103,16 @@ public record LearnedMachine(String name, BlockPos center, int radius, int minY,
         }
         List<BlockPos> outputs = new ArrayList<>();
         for (long l : t.getLongArray("Outputs")) outputs.add(BlockPos.of(l));
+        List<BlockPos> watched = new ArrayList<>();
+        for (long l : t.getLongArray("Watched")) watched.add(BlockPos.of(l));
+        Map<BlockPos, Item> held = new LinkedHashMap<>();
+        ListTag hl = t.getList("Held", Tag.TAG_COMPOUND);
+        for (int i = 0; i < hl.size(); i++) {
+            Item it = BuiltInRegistries.ITEM.get(new ResourceLocation(hl.getCompound(i).getString("I")));
+            if (it != Items.AIR) held.put(BlockPos.of(hl.getCompound(i).getLong("P")), it);
+        }
+        int rate = t.contains("Rate") ? t.getInt("Rate") : -1;
         return new LearnedMachine(t.getString("Name"), BlockPos.of(t.getLong("Center")), t.getInt("Radius"), minY,
-                blocks, data, inputs, outputs, t.getString("Summary"));
+                blocks, data, inputs, outputs, t.getString("Summary"), rate, watched, held);
     }
 }

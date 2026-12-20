@@ -1,16 +1,30 @@
 package com.builderbot.brain;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.item.Item;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
-/** Walk over to a machine, look it over from a few sides, then remember how it works. */
+/**
+ * Learn a machine: walk around it, work out what it's made of (following every connected part),
+ * then watch it run for 30 seconds to see what it makes and how fast. That's what "running fine"
+ * means for it from then on.
+ */
 public class LearnTask extends Task {
+    private static final int WATCH_TICKS = 600; // 30 seconds
+
     private final String name;
     private final BlockPos center;
     private final int radius;
     private List<BlockPos> viewpoints;
     private int idx;
+
+    private LearnedMachine learned;
+    private Map<BlockPos, Map<Item, Integer>> before;
+    private int watchTicks;
 
     public LearnTask(String name, BlockPos center, int radius) {
         this.name = name;
@@ -33,17 +47,57 @@ public class LearnTask extends Task {
             if (a != BotBrain.MOVING) idx++;
             return Status.RUNNING;
         }
-        LearnedMachine m = MachineDoctor.learn(b, name, center, radius);
-        b.bot.getMachines().put(name.toLowerCase(), m);
-        b.say("Got it! '" + name + "': " + m.summary());
-        java.nio.file.Path file = Blueprints.exportSchematic(m);
-        if (file != null) b.say("I also saved it as the schematic " + file.getFileName() + ". Say \"copy " + name + "\" and I'll build another one wherever you look.");
-        b.say("I'll keep it running. Say \"maintain\" any time, or set /bot autocare <minutes>.");
+
+        if (learned == null) { // look it over, then start watching
+            learned = MachineDoctor.learn(b, name, center, radius);
+            before = MachineDoctor.contents(b.level(), learned.watched());
+            b.say("It has " + learned.blocks().size() + " parts. Now I'll watch it run for 30 seconds to see what it makes...");
+            return Status.RUNNING;
+        }
+        if (++watchTicks < WATCH_TICKS) {
+            if (watchTicks % 100 == 0) b.bot.getLookControl().setLookAt(center.getX() + 0.5, center.getY() + 0.5, center.getZ() + 0.5);
+            return Status.RUNNING;
+        }
+
+        // what came out (containers that gained items) and what went in (containers that lost items)
+        Map<BlockPos, Map<Item, Integer>> after = MachineDoctor.contents(b.level(), learned.watched());
+        Map<Item, Integer> made = new LinkedHashMap<>(), used = new LinkedHashMap<>();
+        after.forEach((p, now) -> {
+            Map<Item, Integer> was = before.getOrDefault(p, Map.of());
+            now.forEach((it, n) -> { int d = n - was.getOrDefault(it, 0); if (d > 0) made.merge(it, d, Integer::sum); });
+            was.forEach((it, n) -> { int d = n - now.getOrDefault(it, 0); if (d > 0) used.merge(it, d, Integer::sum); });
+        });
+        int total = made.values().stream().mapToInt(Integer::intValue).sum();
+        int perMinute = total * 1200 / WATCH_TICKS;
+
+        String watch;
+        if (total > 0) {
+            watch = "While I watched, it made " + list(made) + " (about " + perMinute + " items a minute)"
+                    + (used.isEmpty() ? "" : " and used " + list(used)) + ". That's what I'll expect from now on.";
+        } else {
+            List<String> why = MachineDoctor.diagnose(b.level(), learned);
+            watch = "In 30 seconds it didn't make anything I could see"
+                    + (why.isEmpty() ? " (maybe it sends its output somewhere outside the machine, or it's waiting on input)."
+                    : ". Here's what looks wrong: " + String.join("; ", why) + ".");
+        }
+
+        learned = learned.withWatch(perMinute, learned.summary() + " " + watch);
+        b.bot.getMachines().put(name.toLowerCase(), learned);
+        b.say("Got it! '" + name + "': " + learned.summary());
+        java.nio.file.Path file = Blueprints.exportSchematic(learned);
+        if (file != null) b.say("I saved it as the schematic " + file.getFileName() + ". Say \"copy " + name + "\" to build another one.");
+        b.say("Say \"maintain\" and I'll check it's still making things and fix what I can. /bot autocare <minutes> does it automatically.");
         return Status.DONE;
+    }
+
+    private static String list(Map<Item, Integer> m) {
+        return m.entrySet().stream().sorted((x, y) -> y.getValue() - x.getValue()).limit(4)
+                .map(e -> e.getValue() + " " + BotBrain.name(e.getKey())).collect(Collectors.joining(", "))
+                + (m.size() > 4 ? " and more" : "");
     }
 
     @Override
     public String describe() {
-        return "Learn machine '" + name + "'";
+        return learned == null ? "Learn machine '" + name + "'" : "Watch '" + name + "' run (" + (watchTicks / 20) + "/30s)";
     }
 }

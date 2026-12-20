@@ -27,6 +27,9 @@ public class MaintainTask extends Task {
     private final List<String> fixed = new ArrayList<>();
     private final List<String> needsYou = new ArrayList<>();
     private final Set<String> restockTried = new HashSet<>();
+    private int watchStart = -1, watchBefore, watchTicks;
+    private String production;
+    private static final int WATCH_TICKS = 400; // 20 seconds
 
     public MaintainTask(List<LearnedMachine> machines, boolean quiet, boolean learned) {
         this.machines = machines;
@@ -121,9 +124,59 @@ public class MaintainTask extends Task {
                 }
                 step++;
             }
-            case 4 -> { // things only you can fix
+            case 4 -> { // put back items deployers have lost
+                if (learned) {
+                    for (Map.Entry<BlockPos, Item> e : m.held().entrySet()) {
+                        String key = "held:" + e.getKey().asLong();
+                        if (restockTried.contains(key)) continue;
+                        IItemHandler h = WorldScan.handler(l, e.getKey(), null);
+                        if (h == null || h.getSlots() == 0 || !h.getStackInSlot(0).isEmpty()) continue;
+                        restockTried.add(key);
+                        fixed.add("gave the deployer back its " + BotBrain.name(e.getValue()));
+                        if (b.push(new RestockTask(e.getKey(), e.getValue(), 1))) waiting = true;
+                        return Status.RUNNING;
+                    }
+                }
                 step++;
-                needsYou.addAll(MachineDoctor.problems(l, m.blocks().keySet()));
+            }
+            case 5 -> { // watch it: is it actually making things?
+                if (!learned) { step++; return Status.RUNNING; }
+                if (m.rate() < 0) { // learned with an older version: no idea what "working" looks like yet
+                    production = "I can't tell if it's producing yet. Say \"learn " + m.name() + "\" again and I'll watch it run";
+                    step++;
+                    return Status.RUNNING;
+                }
+                if (watchStart < 0) {
+                    watchStart = 0;
+                    watchTicks = 0;
+                    watchBefore = MachineDoctor.totalItems(l, m.watched());
+                    int a = b.approach(m.center(), 6.0);
+                    return Status.RUNNING;
+                }
+                if (++watchTicks < WATCH_TICKS) return Status.RUNNING;
+                int gained = MachineDoctor.totalItems(l, m.watched()) - watchBefore;
+                int perMinute = Math.max(0, gained) * 1200 / WATCH_TICKS;
+                if (gained > 0) {
+                    production = "making about " + perMinute + " items a minute" + (m.rate() > 0 ? " (normal is about " + m.rate() + ")" : "");
+                    if (m.rate() > 0 && perMinute * 3 < m.rate()) {
+                        needsYou.add("it's running slow: about " + perMinute + "/min instead of " + m.rate() + "/min");
+                        needsYou.addAll(MachineDoctor.diagnose(l, m));
+                    }
+                } else if (m.rate() > 0) {
+                    needsYou.add("it's not making anything (it made about " + m.rate() + " a minute when I learned it)");
+                    List<String> why = MachineDoctor.diagnose(l, m);
+                    if (why.isEmpty()) why.add("I can't see why. Check its input supply and where its output goes");
+                    needsYou.addAll(why);
+                } else {
+                    production = "not making anything, but it wasn't when I learned it either. Say \"learn " + m.name()
+                            + "\" again while it's working so I know what normal looks like";
+                }
+                watchStart = -1;
+                step++;
+            }
+            case 6 -> { // things only you can fix
+                step++;
+                for (String p : MachineDoctor.problems(l, m.blocks().keySet())) if (!needsYou.contains(p)) needsYou.add(p);
             }
             default -> {
                 report(b, m);
@@ -132,6 +185,7 @@ public class MaintainTask extends Task {
                 restockTried.clear();
                 mi++;
                 step = 0;
+                watchStart = -1;
             }
         }
         return Status.RUNNING;
@@ -140,9 +194,13 @@ public class MaintainTask extends Task {
     private void report(BotBrain b, LearnedMachine m) {
         String name = learned ? "'" + m.name() + "'" : "Machine check";
         if (fixed.isEmpty() && needsYou.isEmpty()) {
-            if (!quiet) b.say(name + ": everything's running fine.");
+            if (!quiet) b.say(name + ": " + (production != null && production.startsWith("making")
+                    ? "running fine, " + production + "." : production != null ? production + "." : "everything's running fine."));
+            production = null;
             return;
         }
+        if (production != null && production.startsWith("making")) fixed.add("checked it's " + production);
+        production = null;
         StringBuilder sb = new StringBuilder(name).append(": ");
         if (!fixed.isEmpty()) sb.append("I ").append(String.join(", ", fixed)).append(". ");
         if (!needsYou.isEmpty()) sb.append("Needs you: ").append(String.join("; ", needsYou)).append(".");

@@ -28,7 +28,7 @@ A robot helper you can talk to. Create is optional: without it, everything excep
 
 ## Download
 
-**Get the latest jar from the [Releases page](https://github.com/tvmohler42/builderbot/releases)**: `builderbot-1.20.1-6.1.0.jar`, not the "-slim" one. Put it in your `mods` folder (in CurseForge: your profile → ⋮ → Open Folder → mods).
+**Get the latest jar from the [Releases page](https://github.com/tvmohler42/builderbot/releases)**: `builderbot-1.20.1-6.2.0.jar`, not the "-slim" one. Put it in your `mods` folder (in CurseForge: your profile → ⋮ → Open Folder → mods).
 
 In game, you get a **Builder Bot Guide** book when you place your bot. Type `/bot help` any time for a quick list of what to say, or `/bot guide` for a new copy of the book.
 
@@ -41,7 +41,7 @@ gradlew.bat build        (Windows)
 ./gradlew build          (Mac/Linux)
 ```
 
-Install **`build/libs/builderbot-1.20.1-6.1.0.jar`**, the one without "-slim" (that one has no voice).
+Install **`build/libs/builderbot-1.20.1-6.2.0.jar`**, the one without "-slim" (that one has no voice).
 
 **No Java?** Push the folder to GitHub. The included workflow builds it on the **Actions** tab.
 
@@ -194,16 +194,20 @@ Commands go to your linked bot (via the remote), or the nearest bot you're allow
 
 ## Machines: learn, maintain, rebuild, copy, improve
 
-- **Learn.** Look at a machine and say "learn this machine as alloy". It records:
+- **Learn.** Look at any part of a machine and say "learn this machine as alloy".
+  - It follows every connected part, so big or spread-out machines are learned whole.
+  - Then it **watches the machine run for 30 seconds** to see what it makes and how fast, like "about 48 iron nuggets a minute". From then on, "running fine" means it's still making that.
+  - It also records:
   - every block, how it's turned, and its settings (belt links, filters, arm targets)
   - water sources
   - which approved chests feed it and which collect from it
 
   It doesn't record items inside machines. It also saves `schematics/builderbot_<name>.nbt`.
-- **Maintain** (or `/bot autocare <min>`):
+- **Maintain** (or `/bot autocare <min>`): it watches the machine for 20 seconds to check it's still producing. If it isn't, it tells you why: a full output chest, an empty input, a deployer that lost its item, missing water, fire or lava in front of a fan, something not spinning, or not enough power. It also:
   - rebuilds missing parts exactly and turns rotated parts back
   - empties full outputs and unclogs machines
-  - refills inputs
+  - refills inputs and gives deployers back their items
+  - puts back water, lava and fire that fans need
   - reports stalls, overstressed networks and cold blaze burners
 - **Rebuild** puts it back perfectly where it was. **Copy** builds a working duplicate where you look (`/bot copy alloy 90` turns it).
 - **Improve** makes safe upgrades: output hoppers, lighting, fueling. It also suggests design changes, with real stress numbers. **Undo** reverts it.

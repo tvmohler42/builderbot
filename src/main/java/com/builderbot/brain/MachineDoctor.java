@@ -60,12 +60,12 @@ public final class MachineDoctor {
         Set<String> power = new LinkedHashSet<>();
         Float rpm = null;
 
-        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
-        for (int x = -r; x <= r; x++) for (int y = -r; y <= r; y++) for (int z = -r; z <= r; z++) {
-            m.set(center.getX() + x, center.getY() + y, center.getZ() + z);
-            BlockState st = l.getBlockState(m);
-            if (!partOfMachine(l, m, st)) continue;
-            BlockPos p = m.immutable();
+        Map<BlockPos, Item> held = new LinkedHashMap<>();
+        List<BlockPos> watched = new ArrayList<>();
+        int extent = 0;
+        for (BlockPos p : machineArea(l, center, r)) {
+            BlockState st = l.getBlockState(p);
+            extent = Math.max(extent, Math.max(Math.abs(p.getX() - center.getX()), Math.max(Math.abs(p.getY() - center.getY()), Math.abs(p.getZ() - center.getZ()))));
             blocks.put(p, st);
             CompoundTag d = Blueprints.capture(l, p);
             if (d != null) data.put(p, d);
@@ -79,8 +79,12 @@ public final class MachineDoctor {
                     if (rpm == null && l.getBlockEntity(p) != null && Machines.call(l.getBlockEntity(p), "getSpeed") instanceof Float f) rpm = Math.abs(f);
                 }
                 if (POWER.contains(path)) power.add(st.getBlock().getName().getString());
+                if (path.equals("deployer")) { // remember what each deployer holds, so it can be put back
+                    IItemHandler h = WorldScan.handler(l, p, null);
+                    if (h != null && h.getSlots() > 0 && !h.getStackInSlot(0).isEmpty()) held.put(p, h.getStackInSlot(0).getItem());
+                }
             }
-            if (st.hasBlockEntity() && isContainer(l.getBlockEntity(p), id)) containers.add(p);
+            if (st.hasBlockEntity() && isContainer(l.getBlockEntity(p), id)) { containers.add(p); watched.add(p); }
         }
 
         List<Ingredient> ins = Planner.inputsFor(l, types);
@@ -120,12 +124,93 @@ public final class MachineDoctor {
         }
         if (!outputs.isEmpty()) sb.append("Outputs: ").append(outputs.size()).append(" container(s). ");
         if (!unknown.isEmpty()) sb.append(unknown.size()).append(" empty container(s) I couldn't place yet. ");
-        if (notApproved > 0) sb.append(notApproved).append(" chest(s) here aren't approved, so I'll leave them alone (say \"use this chest\" to approve). ");
+        if (notApproved > 0) sb.append("I can see ").append(notApproved).append(" chest(s) in it but you haven't approved them, so I'll only watch them, not refill or empty them (stand in the middle and say \"use the chests around me\"). ");
         sb.append("Remembering ").append(blocks.size()).append(" blocks");
         if (!data.isEmpty()) sb.append(" and the settings of ").append(data.size());
         sb.append(".");
         int minY = blocks.keySet().stream().mapToInt(BlockPos::getY).min().orElse(center.getY());
-        return new LearnedMachine(name, center.immutable(), r, minY, blocks, data, inputs, outputs, sb.toString());
+        return new LearnedMachine(name, center.immutable(), Math.max(r, extent + 1), minY, blocks, data, inputs, outputs,
+                sb.toString(), -1, watched, held);
+    }
+
+    /**
+     * The whole machine: every built block connected to where you pointed (up to 48 blocks away), plus anything
+     * built within {@code r} of it, so parts that don't touch (separate shafts, a chest across a gap) still count.
+     */
+    private static Set<BlockPos> machineArea(ServerLevel l, BlockPos center, int r) {
+        Set<BlockPos> area = new LinkedHashSet<>();
+        java.util.ArrayDeque<BlockPos> queue = new java.util.ArrayDeque<>();
+        for (BlockPos q : BlockPos.betweenClosed(center.offset(-2, -2, -2), center.offset(2, 2, 2))) {
+            if (partOfMachine(l, q, l.getBlockState(q)) && area.add(q.immutable())) queue.add(q.immutable());
+        }
+        while (!queue.isEmpty() && area.size() < 8000) {
+            BlockPos p = queue.poll();
+            for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values()) {
+                BlockPos n = p.relative(d);
+                if (area.contains(n) || n.distManhattan(center) > 96 || Math.abs(n.getX() - center.getX()) > 48
+                        || Math.abs(n.getY() - center.getY()) > 48 || Math.abs(n.getZ() - center.getZ()) > 48) continue;
+                if (partOfMachine(l, n, l.getBlockState(n))) { area.add(n); queue.add(n); }
+            }
+        }
+        for (BlockPos q : BlockPos.betweenClosed(center.offset(-r, -r, -r), center.offset(r, r, r))) {
+            if (!area.contains(q) && partOfMachine(l, q, l.getBlockState(q))) area.add(q.immutable());
+        }
+        return area;
+    }
+
+    /** How many items are in each of these containers right now. */
+    public static int totalItems(ServerLevel l, java.util.Collection<BlockPos> containers) {
+        int n = 0;
+        for (BlockPos p : containers) {
+            IItemHandler h = WorldScan.handler(l, p, null);
+            if (h == null) continue;
+            for (int i = 0; i < h.getSlots(); i++) n += h.getStackInSlot(i).getCount();
+        }
+        return n;
+    }
+
+    public static Map<BlockPos, Map<Item, Integer>> contents(ServerLevel l, java.util.Collection<BlockPos> containers) {
+        Map<BlockPos, Map<Item, Integer>> out = new LinkedHashMap<>();
+        for (BlockPos p : containers) {
+            IItemHandler h = WorldScan.handler(l, p, null);
+            if (h == null) continue;
+            Map<Item, Integer> m = new LinkedHashMap<>();
+            for (int i = 0; i < h.getSlots(); i++) {
+                ItemStack s = h.getStackInSlot(i);
+                if (!s.isEmpty()) m.merge(s.getItem(), s.getCount(), Integer::sum);
+            }
+            out.put(p, m);
+        }
+        return out;
+    }
+
+    /**
+     * Why a machine might not be producing: full outputs, empty deployers, missing water/fire/lava,
+     * plus the spinning/stress/fuel problems.
+     */
+    public static List<String> diagnose(ServerLevel l, LearnedMachine m) {
+        List<String> why = new ArrayList<>();
+        for (BlockPos p : m.watched()) {
+            IItemHandler h = WorldScan.handler(l, p, null);
+            if (h != null && h.getSlots() > 0 && fullness(h) >= 0.99F) why.add("the chest at " + p.toShortString() + " is completely full");
+        }
+        m.held().forEach((p, it) -> {
+            IItemHandler h = WorldScan.handler(l, p, null);
+            if (h != null && h.getSlots() > 0 && h.getStackInSlot(0).isEmpty()) why.add("the deployer at " + p.toShortString() + " lost its " + BotBrain.name(it));
+        });
+        m.blocks().forEach((p, st) -> {
+            if (isCatalyst(st) && !l.getBlockState(p).is(st.getBlock())) {
+                why.add("the " + st.getBlock().getName().getString().toLowerCase() + " at " + p.toShortString() + " is gone (fans need it to process)");
+            }
+        });
+        why.addAll(problems(l, m.blocks().keySet()));
+        return why;
+    }
+
+    /** Water, lava and fire that fans use to wash, smelt and haunt items. */
+    public static boolean isCatalyst(BlockState st) {
+        return st.is(net.minecraft.world.level.block.Blocks.WATER) || st.is(net.minecraft.world.level.block.Blocks.LAVA)
+                || st.is(net.minecraft.world.level.block.Blocks.FIRE) || st.is(net.minecraft.world.level.block.Blocks.SOUL_FIRE);
     }
 
     /**
@@ -134,7 +219,10 @@ public final class MachineDoctor {
      */
     private static boolean partOfMachine(ServerLevel l, BlockPos p, BlockState st) {
         if (st.isAir()) return false;
-        if (st.is(net.minecraft.world.level.block.Blocks.WATER)) return st.getFluidState().isSource();
+        if (st.is(net.minecraft.world.level.block.Blocks.WATER) || st.is(net.minecraft.world.level.block.Blocks.LAVA)) {
+            return st.getFluidState().isSource();
+        }
+        if (st.is(net.minecraft.world.level.block.Blocks.FIRE) || st.is(net.minecraft.world.level.block.Blocks.SOUL_FIRE)) return true;
         if (!st.getFluidState().isEmpty() && st.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock) return false;
         if (st.canBeReplaced()) return false;
         if (st.is(net.minecraft.tags.BlockTags.LOGS)) return !nearLeaves(l, p);

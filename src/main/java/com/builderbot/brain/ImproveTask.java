@@ -86,7 +86,7 @@ public class ImproveTask extends Task {
                 List<BlockPos> outs = new ArrayList<>(after.outputs());
                 for (BlockPos o : newOutputs) if (!outs.contains(o)) outs.add(o);
                 after = new LearnedMachine(after.name(), after.center(), after.radius(), after.minY(), after.blocks(), after.data(),
-                        after.inputs(), outs, after.summary());
+                        after.inputs(), outs, after.summary(), before.rate(), after.watched(), after.held());
                 b.bot.getMachines().put(name, after);
                 Blueprints.exportSchematic(after);
                 report(b);
