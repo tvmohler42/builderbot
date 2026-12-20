@@ -28,7 +28,7 @@ A robot helper you can talk to. Create is optional: without it, everything excep
 
 ## Download
 
-**Get the latest jar from the [Releases page](https://github.com/tvmohler42/builderbot/releases)**: `builderbot-1.20.1-6.0.0.jar`, not the "-slim" one. Put it in your `mods` folder (in CurseForge: your profile → ⋮ → Open Folder → mods).
+**Get the latest jar from the [Releases page](https://github.com/tvmohler42/builderbot/releases)**: `builderbot-1.20.1-6.0.1.jar`, not the "-slim" one. Put it in your `mods` folder (in CurseForge: your profile → ⋮ → Open Folder → mods).
 
 In game, you get a **Builder Bot Guide** book when you place your bot. Type `/bot help` any time for a quick list of what to say, or `/bot guide` for a new copy of the book.
 
@@ -41,7 +41,7 @@ gradlew.bat build        (Windows)
 ./gradlew build          (Mac/Linux)
 ```
 
-Install **`build/libs/builderbot-1.20.1-6.0.0.jar`**, the one without "-slim" (that one has no voice).
+Install **`build/libs/builderbot-1.20.1-6.0.1.jar`**, the one without "-slim" (that one has no voice).
 
 **No Java?** Push the folder to GitHub. The included workflow builds it on the **Actions** tab.
 

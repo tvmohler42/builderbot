@@ -16,7 +16,11 @@ import java.util.function.Supplier;
 public final class BotNetwork {
     private static final String VERSION = "1";
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
-            new ResourceLocation(BuilderBotMod.MODID, "main"), () -> VERSION, VERSION::equals, VERSION::equals);
+            new ResourceLocation(BuilderBotMod.MODID, "main"), () -> VERSION,
+            // Accept a missing channel on the other side, so a player with Builder Bot can still join
+            // servers that don't have it (and vanilla clients can join a server that does).
+            v -> VERSION.equals(v) || NetworkRegistry.ABSENT.equals(v) || NetworkRegistry.ACCEPTVANILLA.equals(v),
+            v -> VERSION.equals(v) || NetworkRegistry.ABSENT.equals(v) || NetworkRegistry.ACCEPTVANILLA.equals(v));
 
     public static void register() {
         CHANNEL.messageBuilder(RunCommand.class, 0, NetworkDirection.PLAY_TO_SERVER)
