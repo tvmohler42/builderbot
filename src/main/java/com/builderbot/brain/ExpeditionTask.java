@@ -51,6 +51,10 @@ public class ExpeditionTask extends Task {
     private int digProgress, digNeed;
     private String endReason;
     private boolean saidHome;
+    private final Set<BlockPos> placed = new HashSet<>(); // our own plugs and torches
+    private BlockPos startSpot;
+    private Direction startDir;
+    private int walkTicks;
 
     public ExpeditionTask(Item item, int target) {
         this.item = item;
@@ -102,11 +106,32 @@ public class ExpeditionTask extends Task {
             }
         }
 
+        if (phase == 0 && startSpot == null && walkTicks == 0) {
+            ServerPlayer p0 = b.boss();
+            dir = p0 != null && p0.level() == b.level() ? p0.getDirection() : b.bot.getDirection();
+            if (needsNewStart(b)) {
+                startSpot = findStart(b);
+                if (startSpot == null) {
+                    return fail(b, "I couldn't find a safe spot to start digging away from your base. Take me somewhere open and try again");
+                }
+                b.say("Walking away from your base before I start digging.");
+            }
+            walkTicks = 1;
+        }
+        if (phase == 0 && startSpot != null) {
+            int a = b.approach(startSpot, 1.5);
+            if (a == BotBrain.MOVING && ++walkTicks < 2400) return Status.RUNNING;
+            if (a == BotBrain.FAILED || walkTicks >= 2400) {
+                return fail(b, "I couldn't walk to a safe spot to start digging");
+            }
+            dir = startDir;
+            startSpot = null;
+        }
         if (phase == 0) {
+            Direction keepDir = dir;
             trail.clear();
             trail.add(b.bot.blockPosition());
-            ServerPlayer p = b.boss();
-            dir = p != null && p.level() == b.level() ? p.getDirection() : b.bot.getDirection();
+            dir = keepDir;
             b.bot.getNavigation().stop();
             b.say("Off to find " + (target - startCount) + " " + BotBrain.name(item) + ". Digging to Y=" + targetY + ".");
             phase = 1;
@@ -292,6 +317,7 @@ public class ExpeditionTask extends Task {
         }
         if (noCollision) { placeFiller(b, p); return WORKING; } // water/lava in the way: plug it, then dig the plug
         if (st.getDestroySpeed(l, p) < 0 || !com.builderbot.Protection.botMayEdit(l, p, b.bot)) return BLOCKED;
+        if (!b.safeToDig(p, st, placed, phase == 2 ? 1 : 2)) return BLOCKED; // never someone's build
 
         if (st.requiresCorrectToolForDrops() && !b.hasCorrectTool(st)) {
             if (phase == 3) return BLOCKED; // on the way home: just squeeze past
@@ -336,6 +362,56 @@ public class ExpeditionTask extends Task {
         return best;
     }
 
+    // ------------------------------------------------------------------ safe starting spot
+
+    /** Is the bot standing in or near a base, where digging down would wreck things? */
+    private boolean needsNewStart(BotBrain b) {
+        ServerLevel l = b.level();
+        if (l.dimensionType().hasCeiling()) return false; // Nether: already underground
+        BlockPos at = b.bot.blockPosition();
+        if (b.nearBase(at.below(), true, placed, 3)) return true;
+        for (BlockPos q : BlockPos.betweenClosed(at.offset(-6, -3, -6), at.offset(6, 3, 6))) {
+            if (l.isLoaded(q) && WorldScan.looksBuilt(l.getBlockState(q))) return true;
+        }
+        BlockPos ground = at.below();
+        return !WorldScan.isNaturalTerrain(l.getBlockState(ground));
+    }
+
+    /** Find open, natural ground well away from any base, heading the way you were facing. */
+    private BlockPos findStart(BotBrain b) {
+        ServerLevel l = b.level();
+        BlockPos o = b.bot.blockPosition();
+        if (b.bot.hasHome() && l.dimension() == b.bot.getHomeDim() && b.bot.getHome().closerThan(o, 128)) o = b.bot.getHome();
+        int min = BotConfig.BASE_SAFE_RADIUS.get() + 8;
+        Direction[] dirs = {dir, dir.getClockWise(), dir.getCounterClockWise(), dir.getOpposite()};
+        for (int d = min; d <= min + 96; d += 8) {
+            for (Direction dd : dirs) {
+                BlockPos c = o.relative(dd, d);
+                if (!l.isLoaded(c)) continue;
+                BlockPos top = l.getHeightmapPos(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, c);
+                if (clearGround(b, top, 5)) {
+                    startDir = dd;
+                    return top;
+                }
+            }
+        }
+        return null;
+    }
+
+    private boolean clearGround(BotBrain b, BlockPos top, int r) {
+        ServerLevel l = b.level();
+        for (int x = -r; x <= r; x += 2) {
+            for (int z = -r; z <= r; z += 2) {
+                BlockPos t = l.getHeightmapPos(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, top.offset(x, 0, z));
+                BlockPos g = t.below();
+                BlockState gs = l.getBlockState(g);
+                if (!gs.getFluidState().isEmpty() || Math.abs(t.getY() - top.getY()) > 4) return false;
+                if (!b.safeToDig(g, gs, placed, 2)) return false;
+            }
+        }
+        return true;
+    }
+
     /** Block off any lava or water next to a freshly opened space. */
     private void seal(BotBrain b, BlockPos p, Set<BlockPos> keep) {
         for (Direction d : Direction.values()) {
@@ -358,6 +434,7 @@ public class ExpeditionTask extends Task {
             }
         }
         l.setBlock(p, fill, 3);
+        placed.add(p.immutable());
     }
 
     private void placeTorch(BotBrain b, BlockPos at) {
@@ -365,6 +442,7 @@ public class ExpeditionTask extends Task {
         if (b.count(Items.TORCH) == 0 || !l.getBlockState(at).isAir()) return;
         if (!Block.canSupportCenter(l, at.below(), Direction.UP)) return;
         l.setBlock(at, Blocks.TORCH.defaultBlockState(), 3);
+        placed.add(at.immutable());
         b.remove(Items.TORCH, 1);
     }
 

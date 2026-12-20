@@ -35,20 +35,25 @@ public class GatherTask extends Task {
 
         if (current == null) {
             current = b.scan().nextSource(item, b.bot.blockPosition());
+            for (int tries = 0; current != null && tries < 200
+                    && !b.safeToDig(current, b.level().getBlockState(current)); tries++) {
+                b.scan().removeSource(current); // part of a base: leave it alone
+                current = b.scan().nextSource(item, b.bot.blockPosition());
+            }
             if (current == null) {
                 if (!rescanned) {
                     rescanned = true;
                     b.rescan();
                     return Status.RUNNING;
                 }
-                return fail(b, "there's no more " + BotBrain.name(item) + " I can mine nearby");
+                return fail(b, "there's no more " + BotBrain.name(item) + " I can mine nearby (I never dig near your base)");
             }
             progress = 0;
             needTicks = -1;
         }
 
         BlockState st = b.level().getBlockState(current);
-        if (st.isAir() || !WorldScan.drops(b.level(), st, current).contains(item)) {
+        if (st.isAir() || !WorldScan.drops(b.level(), st, current).contains(item) || !b.safeToDig(current, st)) {
             clearCurrent(b);
             return Status.RUNNING;
         }

@@ -469,6 +469,47 @@ public class BotBrain {
         return !t.isEmpty() && t.isCorrectToolForDrops(state);
     }
 
+    /**
+     * May the bot dig this block to collect resources or to tunnel? Only natural ground, and never
+     * anything in a protected area (yours too), near its home, near your chests, or touching
+     * something a player built.
+     */
+    public boolean safeToDig(BlockPos pos, BlockState st) {
+        return safeToDig(pos, st, java.util.Set.of(), 2);
+    }
+
+    /** @param mine blocks the bot placed itself (torches, plugs), which don't count as someone's build */
+    public boolean safeToDig(BlockPos pos, BlockState st, java.util.Set<BlockPos> mine, int builtRadius) {
+        if (mine.contains(pos)) return true;
+        boolean tree = st.is(net.minecraft.tags.BlockTags.LOGS) || st.is(net.minecraft.tags.BlockTags.LEAVES);
+        if (!tree && !WorldScan.isNaturalTerrain(st)) return false;
+        if (tree && !WorldScan.isNatural(st)) return false;
+        return !nearBase(pos, !tree, mine, builtRadius);
+    }
+
+    /** True if this spot is part of, or right next to, someone's base. */
+    public boolean nearBase(BlockPos pos, boolean useHomeRadius, java.util.Set<BlockPos> mine, int builtRadius) {
+        ServerLevel l = level();
+        if (com.builderbot.Protection.get(l).at(pos) != null) return true;
+        if (useHomeRadius && bot.hasHome() && l.dimension() == bot.getHomeDim()) {
+            BlockPos h = bot.getHome();
+            int hr = BotConfig.BASE_SAFE_RADIUS.get();
+            long dx = pos.getX() - h.getX(), dz = pos.getZ() - h.getZ();
+            if (dx * dx + dz * dz <= (long) hr * hr && pos.getY() > h.getY() - 16) return true;
+        }
+        for (BlockPos c : bot.getChests()) if (c.distSqr(pos) <= 100) return true;
+        for (Storage.Zone z : bot.getZones()) {
+            if (pos.getX() >= z.min().getX() - 4 && pos.getX() <= z.max().getX() + 4
+                    && pos.getY() >= z.min().getY() - 4 && pos.getY() <= z.max().getY() + 4
+                    && pos.getZ() >= z.min().getZ() - 4 && pos.getZ() <= z.max().getZ() + 4) return true;
+        }
+        int r = builtRadius;
+        for (BlockPos q : BlockPos.betweenClosed(pos.offset(-r, -r, -r), pos.offset(r, r, r))) {
+            if (l.isLoaded(q) && !mine.contains(q) && WorldScan.looksBuilt(l.getBlockState(q))) return true;
+        }
+        return false;
+    }
+
     /** Ticks needed to break a block, or -1 if it is unbreakable. */
     public int mineTicks(BlockState state, BlockPos pos, ItemStack tool) {
         if (!com.builderbot.Protection.botMayEdit(level(), pos, bot)) return -1; // someone else's protected area

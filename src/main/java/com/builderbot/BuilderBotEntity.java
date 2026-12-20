@@ -110,6 +110,7 @@ public class BuilderBotEntity extends PathfinderMob {
     public BotBrain botBrain() { return botBrain; }
     @Nullable public UUID getOwner() { return owner; }
     public void setOwner(UUID owner) { this.owner = owner; }
+    public boolean hasHome() { return home != null; }
     public BlockPos getHome() { return home != null ? home : blockPosition(); }
     public void setHome(BlockPos home) { this.home = home.immutable(); this.homeDim = level().dimension(); }
     public ResourceKey<Level> getHomeDim() { return homeDim; }

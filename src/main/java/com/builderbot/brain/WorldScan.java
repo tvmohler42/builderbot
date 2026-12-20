@@ -98,6 +98,30 @@ public class WorldScan {
                 || st.is(Tags.Blocks.ORES) || st.is(Blocks.CLAY);
     }
 
+    /** Natural ground the bot may tunnel through: rock, dirt, sand, ores, nether and end stone. */
+    public static boolean isNaturalTerrain(BlockState st) {
+        if (isNatural(st)) return true;
+        if (st.hasBlockEntity()) return false;
+        return st.is(Tags.Blocks.STONE) || st.is(Tags.Blocks.NETHERRACK) || st.is(Tags.Blocks.END_STONES)
+                || st.is(BlockTags.TERRACOTTA) || st.is(Blocks.SANDSTONE) || st.is(Blocks.RED_SANDSTONE)
+                || st.is(Blocks.CALCITE) || st.is(Blocks.TUFF) || st.is(Blocks.DRIPSTONE_BLOCK) || st.is(Blocks.SMOOTH_BASALT)
+                || st.is(Blocks.MAGMA_BLOCK) || st.is(Blocks.SOUL_SAND) || st.is(Blocks.SOUL_SOIL) || st.is(Blocks.MOSS_BLOCK)
+                || st.is(Blocks.MUD) || st.is(Blocks.SNOW_BLOCK) || st.is(Blocks.ICE) || st.is(Blocks.PACKED_ICE)
+                || st.is(Blocks.AMETHYST_BLOCK) || st.is(Blocks.COBWEB) || st.is(Blocks.BEDROCK);
+    }
+
+    /** Something a player most likely put there (planks, glass, crops, chests, doors...). */
+    public static boolean looksBuilt(BlockState st) {
+        if (st.isAir() || !st.getFluidState().isEmpty()) return false;
+        if (isNaturalTerrain(st) || st.is(BlockTags.LOGS)) return false;
+        if (st.is(BlockTags.LEAVES)) return !isNatural(st);
+        if (st.canBeReplaced() || st.is(BlockTags.FLOWERS) || st.is(BlockTags.SAPLINGS)) return false; // grass, snow layers, vines
+        return !(st.is(Blocks.BROWN_MUSHROOM) || st.is(Blocks.RED_MUSHROOM) || st.is(Blocks.POINTED_DRIPSTONE)
+                || st.is(Blocks.SCULK) || st.is(Blocks.SCULK_VEIN) || st.is(Blocks.MOSS_CARPET)
+                || st.is(Blocks.SMALL_AMETHYST_BUD) || st.is(Blocks.MEDIUM_AMETHYST_BUD)
+                || st.is(Blocks.LARGE_AMETHYST_BUD) || st.is(Blocks.AMETHYST_CLUSTER) || st.is(Blocks.BUDDING_AMETHYST));
+    }
+
     /** A log only counts as a tree if natural leaves are close by (so it never chops someone's log cabin). */
     private boolean partOfTree(BlockPos p) {
         for (BlockPos q : BlockPos.betweenClosed(p.offset(-2, 0, -2), p.offset(2, 6, 2))) {

@@ -206,6 +206,17 @@ You can also use an OpenAI key: set `aiProvider = "openai"`, `aiApiKey = "sk-...
 **Keep the key secret.** Anyone who has it can spend money on your Anthropic account, so don't share your config folder. What you say to the bot, plus what it can see of your machines and storage, is sent to Anthropic to answer you.
 
 
+
+### Your base is safe from mining
+
+The bot only digs natural ground (stone, dirt, sand, ores, trees with real leaves). It never digs:
+- inside any protected area, including your own (`/bot protect`)
+- within `baseSafeRadius` (32 blocks) of its home, set with `/bot sethome`
+- near your approved chests or named areas
+- anything touching a block a player placed (planks, glass, doors, crops, chests...)
+
+Before a mining trip it walks out past that distance to open ground and starts its staircase there.
+
 ### Shared brain for your friends
 
 Want your friends' bots to use your AI without their own key? Run the small free brain server in
