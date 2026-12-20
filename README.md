@@ -210,6 +210,13 @@ You can also use an OpenAI key: set `aiProvider = "openai"`, `aiApiKey = "sk-...
 
 
 
+
+### Blaze burners and supplies
+
+- `maintain` now feeds blaze burners that are running low: lava buckets first (they last longest), then coal blocks, coal, charcoal or logs from your approved storage. Empty buckets come back to storage.
+- `/bot supply [machine]` (or say "supply the iron machine", "feed the blaze burners", "add materials") tops up every burner and refills the machine's input containers and deployers right away.
+- Ask about the modpack: `/bot mods`. The AI brain can list mods, search any mod's items and look up how things are made.
+
 ### Teleporting and smart mining trips
 
 - `/bot tp` (or say "teleport to me") brings the bot to you instantly, even from another dimension. `come` teleports automatically when you're more than 48 blocks away.

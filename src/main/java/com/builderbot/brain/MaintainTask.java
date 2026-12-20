@@ -21,6 +21,12 @@ public class MaintainTask extends Task {
     private final List<LearnedMachine> machines;
     private final boolean quiet;     // auto-care: only speak up when something happened
     private final boolean learned;   // false for a quick "check" of unlearned machines
+    private boolean supplyOnly;      // "supply": just fuel the burners and top up materials
+    private boolean fuelTried;
+    private FuelBurnerTask fueling;
+
+    /** Only fuel burners, refill inputs and deployers (no repairs, no emptying). */
+    public MaintainTask supplyOnly() { this.supplyOnly = true; return this; }
 
     private int mi = 0, step = 0;
     private boolean waiting;
@@ -59,6 +65,15 @@ public class MaintainTask extends Task {
         if (mi >= machines.size()) return Status.DONE;
         LearnedMachine m = machines.get(mi);
         ServerLevel l = b.level();
+
+        if (fueling != null && !waiting) {
+            if (fueling.fed() > 0) fixed.add("fed " + fueling.fed() + " blaze burner(s)");
+            fueling = null;
+        }
+        if (supplyOnly && (step < 3 || step >= 5)) {
+            if (step < 3) step = 3;
+            else { step = 7; } // jump to the report
+        }
 
         switch (step) {
             case 0 -> { // rebuild anything that went missing
@@ -115,7 +130,7 @@ public class MaintainTask extends Task {
                             String key = e.getKey().asLong() + ":" + it;
                             if (restockTried.contains(key)) continue;
                             int have = MachineDoctor.countIn(h, it);
-                            if (have >= 16) continue;
+                            if (have >= (supplyOnly ? 48 : 16)) continue;
                             restockTried.add(key);
                             fixed.add("refilled " + BotBrain.name(it));
                             if (b.push(new RestockTask(e.getKey(), it, 64 - have))) waiting = true;
@@ -136,6 +151,16 @@ public class MaintainTask extends Task {
                         fixed.add("gave the deployer back its " + BotBrain.name(e.getValue()));
                         if (b.push(new RestockTask(e.getKey(), e.getValue(), 1))) waiting = true;
                         return Status.RUNNING;
+                    }
+                }
+                if (!fuelTried) { // blaze burners running low: lava buckets (or coal/logs) from storage
+                    fuelTried = true;
+                    List<BlockPos> hungry = FuelBurnerTask.hungry(l, m.blocks().keySet(), supplyOnly);
+                    if (!hungry.isEmpty()) {
+                        fueling = new FuelBurnerTask(hungry);
+                        if (supplyOnly) fueling.topUp();
+                        if (b.push(fueling)) { waiting = true; return Status.RUNNING; }
+                        fueling = null;
                     }
                 }
                 step++;
@@ -194,6 +219,7 @@ public class MaintainTask extends Task {
                 fixed.clear();
                 needsYou.clear();
                 restockTried.clear();
+                fuelTried = false;
                 mi++;
                 step = 0;
                 watchStart = -1;

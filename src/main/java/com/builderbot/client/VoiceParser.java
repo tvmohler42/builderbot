@@ -202,6 +202,12 @@ public final class VoiceParser {
             return Result.cmd("help");
         }
         if (has(t, "stop", "cancel", "never mind", "nevermind", "quit it")) return Result.cmd("stop");
+        if (has(t, "supply", "refuel", "fuel the", "feed the burner", "feed the blaze", "blaze burner", "add material", "add materials",
+                "fill the machine", "fill up the machine", "feed my machine", "feed the machine")) {
+            Matcher sm = Pattern.compile("\\b(?:supply|refuel|fuel|fill up|fill)(?: up)?(?: my| the)? ([a-z0-9]+)(?: machine)?\\b").matcher(t);
+            if (sm.find() && !Set.of("the", "my", "blaze", "burner", "burners", "machine", "machines", "up", "it").contains(sm.group(1))) return Result.cmd("supply " + sm.group(1));
+            return Result.cmd("supply");
+        }
         if (has(t, "teleport", "tp to me", "tp here", "warp to me", "beam me", "zap to me")) return Result.cmd("tp");
         if (has(t, "come here", "come to me", "come back", "over here", "follow me")) return Result.cmd("come");
         if (has(t, "go home", "go back home", "return home")) return Result.cmd("home");

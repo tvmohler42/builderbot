@@ -403,6 +403,10 @@ public final class BotCommands {
                         .executes(c -> withBot(c, (bot, p) -> maintain(bot, p, null)))
                         .then(Commands.argument("name", StringArgumentType.word()).suggests(MACHINES)
                                 .executes(c -> withBot(c, (bot, p) -> maintain(bot, p, StringArgumentType.getString(c, "name"))))))
+                .then(Commands.literal("supply")
+                        .executes(c -> withBot(c, (bot, p) -> supply(bot, p, null)))
+                        .then(Commands.argument("name", StringArgumentType.word()).suggests(MACHINES)
+                                .executes(c -> withBot(c, (bot, p) -> supply(bot, p, StringArgumentType.getString(c, "name"))))))
                 .then(Commands.literal("rebuild").then(Commands.argument("name", StringArgumentType.word()).suggests(MACHINES)
                         .executes(c -> withBot(c, (bot, p) -> {
                             LearnedMachine m = bot.getMachines().get(StringArgumentType.getString(c, "name").toLowerCase());
@@ -727,6 +731,22 @@ public final class BotCommands {
         List<BuildTask.Placement> blocks = Blueprints.copyAt(m, anchor, rotation(degrees));
         bot.botBrain().start(new BuildTask("a copy of " + m.name(), blocks, bot.botBrain()), p);
         bot.botBrain().say("Building a copy of '" + m.name() + "' here (" + blocks.size() + " blocks). I'll gather and craft what I need.");
+    }
+
+    /** Fuel the blaze burners (lava buckets first) and top up the machine's materials. No name = every machine I know, or the machines around me. */
+    private static void supply(BuilderBotEntity bot, ServerPlayer p, @org.jetbrains.annotations.Nullable String name) {
+        List<LearnedMachine> list;
+        if (name != null) {
+            LearnedMachine m = bot.getMachines().get(name.toLowerCase());
+            if (m == null) { bot.botBrain().say("I don't know a machine called " + name + ". Hand me its schematic or say \"learn " + name + "\" first."); return; }
+            list = List.of(m);
+        } else if (!bot.getMachines().isEmpty()) {
+            list = new java.util.ArrayList<>(bot.getMachines().values());
+        } else {
+            list = List.of(com.builderbot.brain.MachineDoctor.learn(bot.botBrain(), "your machines", p.blockPosition(), BotConfig.SCAN_RADIUS.get()));
+        }
+        bot.botBrain().say("Supplying " + (name != null ? name : "your machines") + ": fuelling blaze burners (lava buckets first) and topping up materials.");
+        bot.botBrain().start(new MaintainTask(list, false, !bot.getMachines().isEmpty()).supplyOnly(), p);
     }
 
     private static void maintain(BuilderBotEntity bot, ServerPlayer p, @Nullable String name) {
