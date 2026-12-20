@@ -88,13 +88,36 @@ public class BuilderBotEntity extends PathfinderMob {
 
     public static AttributeSupplier.Builder createAttributes() {
         return Mob.createMobAttributes()
-                .add(Attributes.MAX_HEALTH, 40.0D)
+                .add(Attributes.MAX_HEALTH, MAX_HP)
                 .add(Attributes.MOVEMENT_SPEED, 0.34D)
                 .add(Attributes.FOLLOW_RANGE, 64.0D)
-                .add(Attributes.ATTACK_DAMAGE, 3.0D)
-                .add(Attributes.ARMOR, 10.0D)
-                .add(Attributes.ARMOR_TOUGHNESS, 4.0D);
+                .add(Attributes.ATTACK_DAMAGE, ATTACK)
+                .add(Attributes.ATTACK_KNOCKBACK, 1.5D)
+                .add(Attributes.KNOCKBACK_RESISTANCE, 1.0D)
+                .add(Attributes.ARMOR, 20.0D)
+                .add(Attributes.ARMOR_TOUGHNESS, 12.0D);
     }
+
+    /** Built tougher than an iron golem (100 health, ~15 damage a hit): 300 health, full armor, 25 damage a punch. */
+    public static final double MAX_HP = 300.0D, ATTACK = 25.0D;
+
+    /** Bots saved by older versions keep their old base stats: bring them up to the current ones. */
+    private void upgradeStats() {
+        setBase(Attributes.MAX_HEALTH, MAX_HP);
+        setBase(Attributes.ATTACK_DAMAGE, ATTACK);
+        setBase(Attributes.ATTACK_KNOCKBACK, 1.5D);
+        setBase(Attributes.KNOCKBACK_RESISTANCE, 1.0D);
+        setBase(Attributes.ARMOR, 20.0D);
+        setBase(Attributes.ARMOR_TOUGHNESS, 12.0D);
+    }
+
+    private void setBase(net.minecraft.world.entity.ai.attributes.Attribute a, double v) {
+        net.minecraft.world.entity.ai.attributes.AttributeInstance i = getAttribute(a);
+        if (i != null && i.getBaseValue() < v) i.setBaseValue(v);
+    }
+
+    @Override
+    public boolean fireImmune() { return true; } // lava and fire don't hurt it (handy in the Nether)
 
     @Override
     protected void registerGoals() {
@@ -156,6 +179,8 @@ public class BuilderBotEntity extends PathfinderMob {
     public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance difficulty, MobSpawnType reason,
                                         @Nullable SpawnGroupData data, @Nullable CompoundTag tag) {
         SpawnGroupData result = super.finalizeSpawn(level, difficulty, reason, data, tag);
+        upgradeStats();
+        setHealth(getMaxHealth());
         home = blockPosition();
         homeDim = level().dimension();
         if (reason == MobSpawnType.SPAWN_EGG) {
@@ -176,7 +201,7 @@ public class BuilderBotEntity extends PathfinderMob {
     @Override
     protected void customServerAiStep() {
         super.customServerAiStep();
-        if (tickCount % 40 == 0 && getHealth() < getMaxHealth()) heal(1.0F); // slow self-repair
+        if (tickCount % 20 == 0 && getHealth() < getMaxHealth()) heal(getLastHurtByMob() == null ? 3.0F : 1.0F); // self-repair
         if (tickCount % 10 == 0) showAreas();
         if (tickCount % 8 == 0) showProblems();
         if (pendingWakeUp) {
@@ -367,9 +392,13 @@ public class BuilderBotEntity extends PathfinderMob {
 
     @Override
     public boolean hurt(DamageSource source, float amount) {
-        if (source.is(DamageTypeTags.IS_FALL) || source.is(DamageTypes.IN_WALL) || source.is(DamageTypes.DROWN)) {
+        if (source.is(DamageTypeTags.IS_FALL) || source.is(DamageTypes.IN_WALL) || source.is(DamageTypes.DROWN)
+                || source.is(DamageTypeTags.IS_FIRE)) {
             return false;
         }
+        if (source.is(DamageTypeTags.IS_EXPLOSION)) amount *= 0.3F; // creepers barely scratch it
+        // its owner and trusted friends can't hurt it by accident
+        if (source.getEntity() instanceof Player pl && canControl(pl) && !pl.isCreative()) return false;
         return super.hurt(source, amount);
     }
 
@@ -439,6 +468,7 @@ public class BuilderBotEntity extends PathfinderMob {
     @Override
     public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
+        upgradeStats();
         if (tag.contains("BotInventory", Tag.TAG_LIST)) {
             inventory.fromTag(tag.getList("BotInventory", Tag.TAG_COMPOUND));
         }

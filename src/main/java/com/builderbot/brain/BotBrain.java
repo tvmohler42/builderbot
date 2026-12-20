@@ -145,6 +145,7 @@ public class BotBrain {
     }
 
     public void tick() {
+        if (combatTick()) return; // fighting first, then back to work
         if (bot.tickCount % 10 == 0) pickUpItems(new AABB(bot.blockPosition()).inflate(1.5), null);
         if (bot.tickCount % 20 == 0) updateChunks();
         if (bot.isNoGravity() && (stack.isEmpty() || supportedBelow())) bot.setNoGravity(false);
@@ -189,6 +190,87 @@ public class BotBrain {
 
     private net.minecraft.world.entity.LivingEntity guardTarget;
     private int guardCooldown;
+
+    // ------------------------------------------------------------------ fighting
+
+    private net.minecraft.world.entity.LivingEntity foe;
+    private int foeCheck, punchCooldown, chaseTicks;
+
+    /**
+     * Hits back at anything that hurts it, and protects its owner from monsters nearby. Never attacks
+     * players (it shoves them instead), tamed pets or villagers. Returns true while it's busy fighting.
+     */
+    private boolean combatTick() {
+        if (--foeCheck <= 0) {
+            foeCheck = 10;
+            if (foe == null || !foe.isAlive() || foe.distanceToSqr(bot) > 24 * 24) { foe = pickFoe(); chaseTicks = 0; }
+        }
+        if (foe == null) return false;
+        if (!foe.isAlive() || ++chaseTicks > 400) { foe = null; return false; }
+        double d2 = bot.distanceToSqr(foe);
+        bot.getLookControl().setLookAt(foe, 30.0F, 30.0F);
+        if (d2 > 3.2 * 3.2) {
+            if (chaseTicks % 10 == 1) bot.getNavigation().moveTo(foe, 1.35);
+            if (chaseTicks > 60 && d2 > 20 * 20 && BotConfig.ALLOW_TELEPORT.get()) teleportNear(foe.blockPosition());
+            return true;
+        }
+        bot.getNavigation().stop();
+        if (punchCooldown-- > 0) return true;
+        punchCooldown = 12;
+        ItemStack weapon = ItemStack.EMPTY;
+        for (int i = 0; i < inv().getContainerSize(); i++) {
+            ItemStack s = inv().getItem(i);
+            if (s.getItem() instanceof net.minecraft.world.item.SwordItem || s.getItem() instanceof net.minecraft.world.item.AxeItem) { weapon = s; break; }
+        }
+        if (!weapon.isEmpty()) showInHand(weapon);
+        bot.swing(InteractionHand.MAIN_HAND);
+        if (foe instanceof net.minecraft.world.entity.player.Player p) {
+            Vec3 away = p.position().subtract(bot.position());
+            away = away.lengthSqr() < 0.01 ? new Vec3(1, 0, 0) : away.normalize();
+            p.setDeltaMovement(away.x * 1.6, 0.5, away.z * 1.6);
+            p.hurtMarked = true;
+            foe = null;
+            return true;
+        }
+        if (bot.doHurtTarget(foe)) {
+            foe.setDeltaMovement(foe.getDeltaMovement().add(0, 0.45, 0)); // golem-style toss
+            foe.hurtMarked = true;
+        }
+        return true;
+    }
+
+    @Nullable
+    private net.minecraft.world.entity.LivingEntity pickFoe() {
+        net.minecraft.world.entity.LivingEntity hurtBy = bot.getLastHurtByMob();
+        if (hurtBy != null && hurtBy.isAlive() && bot.tickCount - bot.getLastHurtByMobTimestamp() < 200 && fightable(hurtBy)) return hurtBy;
+        UUID ownerId = bot.getOwner();
+        ServerPlayer owner = ownerId == null ? null : level().getServer().getPlayerList().getPlayer(ownerId);
+        net.minecraft.world.entity.LivingEntity best = null;
+        double bestD = Double.MAX_VALUE;
+        AABB around = bot.getBoundingBox().inflate(10);
+        if (owner != null && owner.level() == level() && owner.distanceToSqr(bot) < 32 * 32) {
+            around = around.minmax(owner.getBoundingBox().inflate(10));
+            net.minecraft.world.entity.LivingEntity ownerFoe = owner.getLastHurtByMob();
+            if (ownerFoe != null && ownerFoe.isAlive() && owner.tickCount - owner.getLastHurtByMobTimestamp() < 200 && fightable(ownerFoe)) return ownerFoe;
+        }
+        for (net.minecraft.world.entity.Mob m : level().getEntitiesOfClass(net.minecraft.world.entity.Mob.class, around)) {
+            if (!(m instanceof net.minecraft.world.entity.monster.Enemy) || !fightable(m)) continue;
+            boolean threat = m.getTarget() != null && (m.getTarget() == bot || m.getTarget() == owner)
+                    || (m.distanceToSqr(bot) < 8 * 8 && !(m instanceof net.minecraft.world.entity.NeutralMob)); // leave endermen and piglins alone unless they start it
+            if (!threat || !bot.hasLineOfSight(m)) continue;
+            double d = m.distanceToSqr(bot);
+            if (d < bestD) { bestD = d; best = m; }
+        }
+        return best;
+    }
+
+    private boolean fightable(net.minecraft.world.entity.LivingEntity e) {
+        if (e == bot || e instanceof BuilderBotEntity) return false;
+        if (e instanceof net.minecraft.world.entity.player.Player p) return !bot.canControl(p) && !p.isCreative() && !p.isSpectator();
+        if (e instanceof net.minecraft.world.entity.TamableAnimal t && t.isTame()) return false;
+        if (e instanceof net.minecraft.world.entity.npc.AbstractVillager || e instanceof net.minecraft.world.entity.animal.IronGolem) return false;
+        return true;
+    }
 
     /** Guard mode (when free): push intruders out of the owner's protected areas and fight monsters in them. */
     private void guardTick() {

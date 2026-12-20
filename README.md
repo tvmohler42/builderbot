@@ -214,6 +214,15 @@ You can also use an OpenAI key: set `aiProvider = "openai"`, `aiApiKey = "sk-...
 
 
 
+
+### Tough as nails
+
+300 health (an iron golem has 100), full armor, immune to knockback, fire, lava, falling and drowning, and explosions
+only do a third of their damage. It repairs itself (fast when out of combat), punches for 25 (more with a sword or
+axe in its inventory) and tosses mobs like a golem. It hits back at anything that attacks it and protects you from
+monsters nearby. It never hurts players (it shoves them away), pets, villagers or golems, and leaves endermen and
+piglins alone unless they start it. You and trusted players can't hurt it by accident.
+
 ### Learn any machine and build it anywhere
 
 Look at a machine and say "learn this coal machine" (or `/bot learn coal`). The bot follows every connected part,
