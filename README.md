@@ -28,7 +28,7 @@ A robot helper you can talk to. Create is optional: without it, everything excep
 
 ## Download
 
-**Get the latest jar from the [Releases page](https://github.com/tvmohler42/builderbot/releases)**: `builderbot-1.20.1-7.0.0.jar`, not the "-slim" one. Put it in your `mods` folder (in CurseForge: your profile → ⋮ → Open Folder → mods).
+**Get the latest jar from the [Releases page](https://github.com/tvmohler42/builderbot/releases)**: `builderbot-1.20.1-7.1.0.jar`, not the "-slim" one. Put it in your `mods` folder (in CurseForge: your profile → ⋮ → Open Folder → mods).
 
 In game, you get a **Builder Bot Guide** book when you place your bot. Type `/bot help` any time for a quick list of what to say, or `/bot guide` for a new copy of the book.
 
@@ -41,7 +41,7 @@ gradlew.bat build        (Windows)
 ./gradlew build          (Mac/Linux)
 ```
 
-Install **`build/libs/builderbot-1.20.1-7.0.0.jar`**, the one without "-slim" (that one has no voice).
+Install **`build/libs/builderbot-1.20.1-7.1.0.jar`**, the one without "-slim" (that one has no voice).
 
 **No Java?** Push the folder to GitHub. The included workflow builds it on the **Actions** tab.
 
@@ -186,6 +186,18 @@ Give the bot a real AI brain (Claude) and it can understand anything you say, ho
 2. Open `config/builderbot-common.toml`. On a server, open the **server's** copy.
 3. Under `[ai]`, set `aiApiKey = "your-key"`, then restart.
 4. Optional: `aiModel` can be `claude-sonnet-5-5` (default, smart), `claude-haiku-5-5` (cheaper) or `claude-opus-5-5` (smartest).
+
+**Or run the brain on your own PC, free, with Ollama:**
+1. Install Ollama from **https://ollama.com** and run `ollama pull qwen2.5:7b` in a terminal. For a 12 GB+ graphics card, use `qwen2.5:14b`, which is smarter.
+2. In `config/builderbot-common.toml`, under `[ai]`, set `aiProvider = "local"` and `aiModel = "qwen2.5:7b"`. No key needed.
+3. **If the Minecraft server runs on a different computer** than Ollama:
+   - set `aiUrl = "http://YOUR-PC-IP:11434/v1/chat/completions"`
+   - start Ollama with the environment variable `OLLAMA_HOST=0.0.0.0` so the server can reach it.
+4. Restart the server.
+
+A local model is free and private, but not as smart as Claude, especially at diagnosing machines. Your PC has to be on with Ollama running.
+
+You can also use an OpenAI key: set `aiProvider = "openai"`, `aiApiKey = "sk-..."`, `aiUrl = "https://api.openai.com/v1/chat/completions"` and `aiModel = "gpt-4o-mini"`.
 
 **How it gets used:**
 - Anything the built-in rules don't understand goes to the AI. That includes the phone's text box, "Sparky, ..." in chat, `/bot ask <anything>`, and voice (when you say its name).

@@ -20,6 +20,8 @@ public final class BotConfig {
     public static final ForgeConfigSpec.IntValue STORAGE_RADIUS;
     public static final ForgeConfigSpec.ConfigValue<String> AI_KEY;
     public static final ForgeConfigSpec.ConfigValue<String> AI_MODEL;
+    public static final ForgeConfigSpec.ConfigValue<String> AI_PROVIDER;
+    public static final ForgeConfigSpec.ConfigValue<String> AI_URL;
 
     static {
         ForgeConfigSpec.Builder b = new ForgeConfigSpec.Builder();
@@ -50,10 +52,22 @@ public final class BotConfig {
                 .defineInRange("storageRadius", 12, 3, 48);
         b.pop();
         b.push("ai");
+        AI_PROVIDER = b.comment("Where the AI brain runs:",
+                        "  \"anthropic\" = Claude in the cloud (smartest; needs aiApiKey from console.anthropic.com)",
+                        "  \"local\"     = a free AI on your own PC with Ollama (no key needed; see aiUrl and aiModel)",
+                        "  \"openai\"    = OpenAI (needs an OpenAI key in aiApiKey), or any OpenAI-compatible server set in aiUrl",
+                        "  \"off\"       = no AI brain")
+                .define("aiProvider", "anthropic");
+        AI_URL = b.comment("For \"local\"/\"openai\": the chat completions address. Ollama on this PC: http://localhost:11434/v1/chat/completions",
+                        "If the Minecraft server runs on a different computer than Ollama, use that PC's address, e.g. http://192.168.1.50:11434/v1/chat/completions",
+                        "(and start Ollama with OLLAMA_HOST=0.0.0.0 so other computers can reach it). OpenAI: https://api.openai.com/v1/chat/completions")
+                .define("aiUrl", "http://localhost:11434/v1/chat/completions");
         AI_KEY = b.comment("Anthropic API key (from console.anthropic.com) to give the bot an AI brain. Leave empty to turn it off.",
                         "On a server, put it in the SERVER's config. Keep it secret: anyone with it can use your Anthropic account.")
                 .define("aiApiKey", "");
-        AI_MODEL = b.comment("Which Claude model to use: claude-sonnet-5-5 (smart, recommended), claude-haiku-5-5 (cheaper, faster), claude-opus-5-5 (smartest, priciest).")
+        AI_MODEL = b.comment("Which model. Anthropic: claude-sonnet-5-5 (recommended), claude-haiku-5-5 (cheaper), claude-opus-5-5 (smartest).",
+                        "Local (Ollama): a model that supports tools, e.g. qwen2.5:7b (8 GB graphics card), qwen2.5:14b (12-16 GB), llama3.1:8b.",
+                        "Leave as claude-sonnet-5-5 with \"local\" and it automatically uses qwen2.5:7b. OpenAI: e.g. gpt-4o-mini.")
                 .define("aiModel", "claude-sonnet-5-5");
         b.pop();
         SPEC = b.build();

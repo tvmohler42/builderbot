@@ -43,15 +43,35 @@ public final class AiBrain {
     private static final Map<UUID, Deque<JsonObject>> HISTORY = new ConcurrentHashMap<>();
     private static final Set<UUID> BUSY = ConcurrentHashMap.newKeySet();
 
+    private static String provider() {
+        return BotConfig.AI_PROVIDER.get().trim().toLowerCase();
+    }
+
+    /** OpenAI-style chat (Ollama on your PC, LM Studio, OpenAI) instead of Anthropic's. */
+    private static boolean openAiStyle() {
+        String p = provider();
+        return p.equals("local") || p.equals("ollama") || p.equals("openai");
+    }
+
     public static boolean enabled() {
+        String p = provider();
+        if (p.equals("off") || p.isEmpty()) return false;
+        if (p.equals("local") || p.equals("ollama")) return !BotConfig.AI_URL.get().isBlank();
         return !BotConfig.AI_KEY.get().isBlank();
+    }
+
+    private static String model() {
+        String m = BotConfig.AI_MODEL.get().trim();
+        if ((provider().equals("local") || provider().equals("ollama")) && m.startsWith("claude")) return "qwen2.5:7b";
+        if (provider().equals("openai") && m.startsWith("claude")) return "gpt-4o-mini";
+        return m;
     }
 
     /** Someone said something the built-in rules didn't understand (or asked a question). */
     public static void ask(BuilderBotEntity bot, ServerPlayer player, String text) {
         if (!enabled()) {
             bot.botBrain().setBoss(player.getUUID());
-            bot.botBrain().say("I didn't understand that. Try /bot help. (To make me much smarter, give me an AI brain: put an Anthropic API key in config/builderbot-common.toml as aiApiKey.)");
+            bot.botBrain().say("I didn't understand that. Try /bot help. (To make me much smarter, give me an AI brain in config/builderbot-common.toml: an Anthropic API key, or aiProvider = \"local\" with Ollama on your PC.)");
             return;
         }
         run(bot, player, text, false);
@@ -90,6 +110,10 @@ public final class AiBrain {
     }
 
     private static void conversation(MinecraftServer server, UUID botId, UUID playerId, String system, String text, boolean automatic) throws Exception {
+        if (openAiStyle()) {
+            conversationOpenAi(server, botId, playerId, system, text);
+            return;
+        }
         Deque<JsonObject> hist = HISTORY.computeIfAbsent(botId, k -> new ArrayDeque<>());
         JsonArray messages = new JsonArray();
         synchronized (hist) {
@@ -149,31 +173,120 @@ public final class AiBrain {
         }
     }
 
+    // ------------------------------------------------------------------ OpenAI-style (Ollama / LM Studio / OpenAI)
+
+    private static void conversationOpenAi(MinecraftServer server, UUID botId, UUID playerId, String system, String text) throws Exception {
+        Deque<JsonObject> hist = HISTORY.computeIfAbsent(botId, k -> new ArrayDeque<>());
+        JsonArray messages = new JsonArray();
+        messages.add(textMessage("system", system));
+        synchronized (hist) {
+            for (JsonObject m : hist) messages.add(m.deepCopy());
+        }
+        messages.add(textMessage("user", text));
+
+        JsonArray tools = new JsonArray();
+        for (JsonElement t : AiTools.toolDefinitions()) {
+            JsonObject a = t.getAsJsonObject();
+            JsonObject fn = new JsonObject();
+            fn.addProperty("name", a.get("name").getAsString());
+            fn.addProperty("description", a.get("description").getAsString());
+            fn.add("parameters", a.get("input_schema"));
+            JsonObject wrapped = new JsonObject();
+            wrapped.addProperty("type", "function");
+            wrapped.add("function", fn);
+            tools.add(wrapped);
+        }
+
+        String answer = "";
+        for (int step = 0; step < MAX_STEPS; step++) {
+            JsonObject body = new JsonObject();
+            body.addProperty("model", model());
+            body.add("messages", messages);
+            body.add("tools", tools);
+            body.addProperty("max_tokens", 1500);
+            JsonObject resp = post(BotConfig.AI_URL.get().trim(), body, false);
+            JsonObject msg = resp.getAsJsonArray("choices").get(0).getAsJsonObject().getAsJsonObject("message");
+            messages.add(msg);
+            String content = msg.has("content") && !msg.get("content").isJsonNull() ? msg.get("content").getAsString() : "";
+            JsonArray calls = msg.has("tool_calls") && msg.get("tool_calls").isJsonArray() ? msg.getAsJsonArray("tool_calls") : new JsonArray();
+            if (calls.isEmpty()) {
+                answer = content;
+                break;
+            }
+            if (!content.isBlank()) say(server, botId, playerId, content.trim());
+            for (JsonElement el : calls) {
+                JsonObject call = el.getAsJsonObject();
+                JsonObject fn = call.getAsJsonObject("function");
+                String name = fn.get("name").getAsString();
+                JsonObject input;
+                try {
+                    JsonElement args = fn.get("arguments");
+                    input = args.isJsonObject() ? args.getAsJsonObject() : GSON.fromJson(args.getAsString(), JsonObject.class);
+                    if (input == null) input = new JsonObject();
+                } catch (Exception e) {
+                    input = new JsonObject();
+                }
+                final JsonObject in = input;
+                String result;
+                try {
+                    result = server.submit(() -> AiTools.run(server, botId, playerId, name, in)).get(30, TimeUnit.SECONDS);
+                } catch (Exception e) {
+                    result = "Error: " + friendly(e);
+                }
+                JsonObject tr = new JsonObject();
+                tr.addProperty("role", "tool");
+                tr.addProperty("tool_call_id", call.has("id") ? call.get("id").getAsString() : name);
+                tr.addProperty("content", result.length() > 8000 ? result.substring(0, 8000) + "\n...(cut)" : result);
+                messages.add(tr);
+            }
+        }
+        answer = answer.trim();
+        if (!answer.isEmpty()) say(server, botId, playerId, answer);
+        synchronized (hist) {
+            hist.add(textMessage("user", text));
+            hist.add(textMessage("assistant", answer.isEmpty() ? "(done)" : answer));
+            while (hist.size() > 16) hist.removeFirst();
+        }
+    }
+
+    /** POST JSON and parse the reply. Anthropic uses x-api-key; OpenAI-style uses a Bearer token (optional for local). */
+    private static JsonObject post(String url, JsonObject body, boolean anthropic) throws Exception {
+        HttpRequest.Builder rb = HttpRequest.newBuilder(URI.create(url))
+                .timeout(Duration.ofSeconds(anthropic ? 90 : 180)) // local models can be slow, especially the first time
+                .header("content-type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(GSON.toJson(body)));
+        String key = BotConfig.AI_KEY.get().trim();
+        if (anthropic) {
+            rb.header("x-api-key", key).header("anthropic-version", "2023-06-01");
+        } else if (!key.isEmpty()) {
+            rb.header("Authorization", "Bearer " + key);
+        }
+        HttpResponse<String> res = HTTP.send(rb.build(), HttpResponse.BodyHandlers.ofString());
+        if (res.statusCode() != 200) {
+            String msg = res.body();
+            try {
+                JsonObject err = GSON.fromJson(res.body(), JsonObject.class);
+                JsonElement e = err.get("error");
+                msg = e.isJsonObject() ? e.getAsJsonObject().get("message").getAsString() : e.getAsString();
+            } catch (Exception ignored) {
+            }
+            if (res.statusCode() == 401) msg = "the API key was rejected. Check aiApiKey in the config";
+            if (res.statusCode() == 404 && !anthropic) msg = "model '" + model() + "' not found. Run: ollama pull " + model();
+            throw new RuntimeException("HTTP " + res.statusCode() + ": " + msg);
+        }
+        return GSON.fromJson(res.body(), JsonObject.class);
+    }
+
+    // ------------------------------------------------------------------ Anthropic
+
     private static JsonObject call(String system, JsonArray messages) throws Exception {
         JsonObject body = new JsonObject();
-        body.addProperty("model", BotConfig.AI_MODEL.get());
+        body.addProperty("model", model());
         body.addProperty("max_tokens", 1500);
         body.addProperty("system", system);
         body.add("tools", AiTools.toolDefinitions());
         body.add("messages", messages);
-        HttpRequest req = HttpRequest.newBuilder(URI.create(URL))
-                .timeout(Duration.ofSeconds(90))
-                .header("content-type", "application/json")
-                .header("x-api-key", BotConfig.AI_KEY.get().trim())
-                .header("anthropic-version", "2023-06-01")
-                .POST(HttpRequest.BodyPublishers.ofString(GSON.toJson(body)))
-                .build();
-        HttpResponse<String> res = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
-        if (res.statusCode() != 200) {
-            String msg = res.body();
-            try {
-                msg = GSON.fromJson(res.body(), JsonObject.class).getAsJsonObject("error").get("message").getAsString();
-            } catch (Exception ignored) {
-            }
-            if (res.statusCode() == 401) msg = "the API key was rejected. Check aiApiKey in the config";
-            throw new RuntimeException("HTTP " + res.statusCode() + ": " + msg);
-        }
-        return GSON.fromJson(res.body(), JsonObject.class);
+        return post(URL, body, true);
     }
 
     private static JsonObject textMessage(String role, String text) {
@@ -221,7 +334,11 @@ public final class AiBrain {
         Throwable c = e;
         while (c.getCause() != null && c.getMessage() == null) c = c.getCause();
         String m = c.getMessage() == null ? c.getClass().getSimpleName() : c.getMessage();
-        if (m.contains("UnknownHost") || c instanceof java.net.ConnectException) return "no internet connection to Anthropic";
+        if (c instanceof java.net.ConnectException || m.contains("Connection refused")) {
+            return openAiStyle() ? "can't reach the AI at " + BotConfig.AI_URL.get() + ". Is Ollama running?" : "can't reach Anthropic. Check the internet";
+        }
+        if (m.contains("UnknownHost")) return "no internet connection";
+        if (c instanceof java.net.http.HttpTimeoutException) return "the AI took too long to answer";
         return m.length() > 160 ? m.substring(0, 160) + "..." : m;
     }
 
