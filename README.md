@@ -212,6 +212,18 @@ You can also use an OpenAI key: set `aiProvider = "openai"`, `aiApiKey = "sk-...
 
 
 
+
+### It can make anything in the pack
+
+The bot reads every recipe in the modpack (vanilla, Create and every other mod) and works out the whole chain itself.
+- **Liquids:** recipes that need water, lava or any mod's liquid use buckets. It fills them from a source nearby
+  (never from near your base, except water pools that refill themselves) and empties them into the recipe.
+- **No machine nearby?** It crafts its own (press, mixer + basin, millstone, crushing wheels, saw, encased fan,
+  blaze burner, mechanical crafters) and processes with them from its inventory: its portable workshop.
+  Heated recipes burn coal; superheated ones use a blaze cake every 8 batches.
+- **Stone:** it digs for andesite, diorite, granite, tuff, calcite and deepslate when it needs them.
+- Every approved chest counts, however far away (as long as it's loaded).
+
 ### It knows what a machine is for
 
 The machine's name says what it should make: a schematic called `iron_farm` (or "learn this as iron") means

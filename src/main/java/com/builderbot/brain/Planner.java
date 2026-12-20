@@ -35,12 +35,15 @@ public final class Planner {
     public enum Kind { CRAFT, STONECUT, SMELT, MACHINE, HAND }
 
     /** One way of making an item. */
-    public record Option(Kind kind, String type, List<Ingredient> inputs, ItemStack result, Recipe<?> recipe) {
+    public record Option(Kind kind, String type, List<Ingredient> inputs, ItemStack result, Recipe<?> recipe, List<FluidNeed> fluids) {
         public int yield() { return Math.max(1, result.getCount()); }
     }
 
+    /** A liquid a recipe needs, carried in buckets of {@code bucket} (1000 mB each). */
+    public record FluidNeed(Item bucket, int mb) {}
+
     /** How to obtain an item. */
-    public enum How { GATHER, RECIPE, EXPEDITION, NETHER_TRIP, END_TRIP, HUNT }
+    public enum How { GATHER, RECIPE, EXPEDITION, NETHER_TRIP, END_TRIP, HUNT, FILL }
 
     /** A ranked way to obtain an item. {@code option} is only set for RECIPE. */
     public record Choice(@Nullable Option option, double cost, How how) {}
@@ -48,7 +51,7 @@ public final class Planner {
     static final double EXPEDITION_COST = 20, NETHER_COST = 40, END_COST = 50, HUNT_COST = 6;
 
     static final double INF = 1e9;
-    private static final int MAX_DEPTH = 7;
+    private static final int MAX_DEPTH = 9;
 
     private static final Map<String, Kind> KINDS = new HashMap<>();
     static {
@@ -61,6 +64,7 @@ public final class Planner {
         KINDS.put("create:milling", Kind.MACHINE);
         KINDS.put("create:crushing", Kind.MACHINE);
         KINDS.put("create:cutting", Kind.MACHINE);
+        KINDS.put("create:splashing", Kind.MACHINE);
         KINDS.put("create:deploying", Kind.HAND);
         KINDS.put("create:item_application", Kind.HAND);
         KINDS.put("create:sandpaper_polishing", Kind.HAND);
@@ -99,11 +103,12 @@ public final class Planner {
 
             List<Ingredient> inputs = new ArrayList<>();
             for (Ingredient i : r.getIngredients()) if (!i.isEmpty()) inputs.add(i);
-            if (inputs.isEmpty()) continue;
-            if (type.startsWith("create:") && needsFluid(r)) continue; // can't carry fluids (yet)
+            List<FluidNeed> fluids = fluidNeeds(r);
+            if (fluids == null) continue; // a liquid that doesn't come in buckets
+            if (inputs.isEmpty() && fluids.isEmpty()) continue;
 
             map.computeIfAbsent(out.getItem(), k -> new ArrayList<>())
-                    .add(new Option(kind, type, List.copyOf(inputs), out.copy(), r));
+                    .add(new Option(kind, type, List.copyOf(inputs), out.copy(), r, fluids));
         }
         index = map;
     }
@@ -136,6 +141,37 @@ public final class Planner {
         return out;
     }
 
+    /** The liquids a recipe needs (carried in buckets), empty if none, null if one has no bucket. */
+    @Nullable
+    private static List<FluidNeed> fluidNeeds(Recipe<?> r) {
+        Object v;
+        try {
+            v = r.getClass().getMethod("getFluidIngredients").invoke(r);
+        } catch (Exception e) {
+            return List.of();
+        }
+        if (!(v instanceof Collection<?> c) || c.isEmpty()) return List.of();
+        List<FluidNeed> out = new ArrayList<>();
+        for (Object fi : c) {
+            int amount = 1000;
+            Object a = Machines.call(fi, "getRequiredAmount");
+            if (a instanceof Integer n) amount = n;
+            Item bucket = null;
+            Object stacks = Machines.call(fi, "getMatchingFluidStacks");
+            if (stacks instanceof Collection<?> ss) {
+                for (Object s : ss) {
+                    if (s instanceof net.minecraftforge.fluids.FluidStack fs) {
+                        Item bi = fs.getFluid().getBucket();
+                        if (bi != null && bi != Items.AIR) { bucket = bi; break; }
+                    }
+                }
+            }
+            if (bucket == null) return null;
+            out.add(new FluidNeed(bucket, amount));
+        }
+        return out;
+    }
+
     private static boolean needsFluid(Recipe<?> r) {
         try {
             Method m = r.getClass().getMethod("getFluidIngredients");
@@ -155,6 +191,7 @@ public final class Planner {
         visiting.add(item);
         List<Choice> out = new ArrayList<>();
         if (b.scan().hasSource(item)) out.add(new Choice(null, 2.0, How.GATHER));
+        if (FillBucketTask.canFill(b, item)) out.add(new Choice(null, 3.0, How.FILL));
         for (Option o : options(b.level(), item)) {
             double c = ctx.optionCost(o, 1, visiting);
             if (c < INF) out.add(new Choice(o, c, How.RECIPE));
@@ -285,6 +322,11 @@ public final class Planner {
             cut = false;
 
             double best = b.scan().hasSource(item) ? 2.0 : INF;
+            if (FillBucketTask.fluidOf(item) != null && FillBucketTask.canFill(b, item)) {
+                visiting.add(item);
+                best = Math.min(best, 2.0 + cost(Items.BUCKET, depth + 1, visiting));
+                visiting.remove(item);
+            }
             for (How h : specialWays(b, item)) {
                 best = Math.min(best, switch (h) {
                     case EXPEDITION -> EXPEDITION_COST;
@@ -303,13 +345,47 @@ public final class Planner {
         }
 
         double optionCost(Option o, int depth, Set<Item> visiting) {
-            if (!stationAvailable(b, o)) return INF;
             double sum = switch (o.kind()) {
                 case CRAFT, STONECUT -> 1.0;
                 case HAND -> 1.5;
                 case MACHINE -> 3.0;
                 case SMELT -> 4.0;
             };
+            boolean portable = o.kind() == Kind.MACHINE && (!o.fluids().isEmpty() || !stationAvailable(b, o));
+            if (portable) { // no machine around (or liquids involved): the bot uses its own
+                List<Item> tools = Portable.tools(o);
+                if (tools == null) return INF;
+                for (Item t : tools) {
+                    if (stock(t) >= Portable.toolCount(t)) continue;
+                    double tc = cost(t, depth + 1, visiting);
+                    if (tc >= INF) return INF;
+                    sum += tc * 0.25 * Portable.toolCount(t); // made once, used for every batch after
+                }
+                String heat = Portable.heat(o);
+                if (heat.equals("SUPERHEATED")) {
+                    double cc = cost(Portable.item("create:blaze_cake"), depth + 1, visiting);
+                    if (cc >= INF) return INF;
+                    sum += cc / 8;
+                } else if (heat.equals("HEATED")) {
+                    sum += 0.5; // a bit of coal
+                }
+            } else if (o.type().equals("create:mechanical_crafting") && !stationAvailable(b, o)) {
+                Item crafter = Portable.item("create:mechanical_crafter"); // its own crafters, one per slot
+                int n = Math.min(25, o.inputs().size());
+                if (crafter == Items.AIR) return INF;
+                if (stock(crafter) < n) {
+                    double tc = cost(crafter, depth + 1, visiting);
+                    if (tc >= INF) return INF;
+                    sum += tc * 0.25 * (n - stock(crafter));
+                }
+            } else if (!stationAvailable(b, o)) {
+                return INF;
+            }
+            for (FluidNeed f : o.fluids()) {
+                double fc = cost(f.bucket(), depth + 1, visiting);
+                if (fc >= INF) return INF;
+                sum += fc * f.mb() / 1000.0;
+            }
             for (Ingredient ing : o.inputs()) {
                 double best = INF;
                 for (ItemStack c : ing.getItems()) best = Math.min(best, cost(c.getItem(), depth + 1, visiting));

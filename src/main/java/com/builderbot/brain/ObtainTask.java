@@ -88,6 +88,7 @@ public class ObtainTask extends Task {
                 child = DimensionTripTask.endHunt(item, target);
             }
             case HUNT -> child = new HuntTask(item, target, HuntTask.preyFor(item));
+            case FILL -> child = new FillBucketTask(item, target);
             default -> {
                 Planner.Option o = c.option();
                 int batches = (need + o.yield() - 1) / o.yield();

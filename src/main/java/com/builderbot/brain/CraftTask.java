@@ -33,6 +33,11 @@ public class CraftTask extends Task {
     private int timer = 0;
     private Item fuelItem;
 
+    // portable workshop state (no machine nearby, or the recipe needs liquids)
+    private Boolean portable;
+    private final Map<Item, Integer> fluidBank = new java.util.HashMap<>(); // mB left in opened buckets
+    private int cakeLeft;
+
     // machine state
     private Machines.Station station;
     private int loaded, baseline, expected, idle;
@@ -73,9 +78,42 @@ public class CraftTask extends Task {
             }
         }
 
-        if (opt.kind() == Planner.Kind.SMELT) {
-            burnFuel(b, 200 * remaining);
-            int needBurn = 200 * remaining - b.fuelBank;
+        if (opt.kind() == Planner.Kind.MACHINE && portable == null) {
+            portable = !opt.fluids().isEmpty() || Machines.find(b, opt) == null;
+            if (portable && Portable.tools(opt) == null) return fail(b, "I can't do " + opt.type().replace("create:", "") + " without a machine");
+            if (portable) b.say("No " + opt.type().replace("create:", "") + " machine handy, so I'll use my own to make " + resultName() + ".");
+        }
+        if (Boolean.TRUE.equals(portable)) {
+            for (Item t : Portable.tools(opt)) { // the machines the bot carries
+                int need = Portable.toolCount(t);
+                if (b.count(t) < need) {
+                    if (!b.push(new ObtainTask(t, need))) return fail(b, b.lastFailure);
+                    return Status.RUNNING;
+                }
+            }
+            for (Planner.FluidNeed f : opt.fluids()) { // liquids, in buckets
+                int needMb = f.mb() * remaining - fluidBank.getOrDefault(f.bucket(), 0);
+                int buckets = Math.max(0, (needMb + 999) / 1000);
+                if (b.count(f.bucket()) < buckets) {
+                    if (!b.push(new ObtainTask(f.bucket(), buckets))) return fail(b, b.lastFailure);
+                    return Status.RUNNING;
+                }
+            }
+            if (Portable.heat(opt).equals("SUPERHEATED")) {
+                Item cake = Portable.item("create:blaze_cake");
+                int cakes = Math.max(0, (remaining - cakeLeft + 7) / 8);
+                if (b.count(cake) < cakes) {
+                    if (!b.push(new ObtainTask(cake, cakes))) return fail(b, b.lastFailure);
+                    return Status.RUNNING;
+                }
+            }
+        }
+
+        int fuelPer = opt.kind() == Planner.Kind.SMELT ? 200
+                : Boolean.TRUE.equals(portable) && Portable.heat(opt).equals("HEATED") ? 100 : 0;
+        if (fuelPer > 0) {
+            burnFuel(b, fuelPer * remaining);
+            int needBurn = fuelPer * remaining - b.fuelBank;
             if (needBurn > 0) {
                 Set<Item> exclude = new HashSet<>(perBatch.keySet());
                 exclude.add(opt.result().getItem());
@@ -111,8 +149,18 @@ public class CraftTask extends Task {
     private Status handCraft(BotBrain b) {
         if (opt.type().equals("create:mechanical_crafting")) {
             BlockPos crafter = b.scan().nearestMachine("create:mechanical_crafter", b.bot.blockPosition());
-            if (crafter == null) return fail(b, "I need Mechanical Crafters nearby to make " + resultName());
-            int a = b.approach(crafter, 4.0);
+            if (crafter == null || !Machines.mayUse(b, crafter)) { // none handy: use its own crafters
+                Item own = Portable.item("create:mechanical_crafter");
+                int n = Math.min(25, opt.inputs().size());
+                if (own == Items.AIR) return fail(b, "I need Mechanical Crafters to make " + resultName());
+                if (b.count(own) < n) {
+                    if (!b.push(new ObtainTask(own, n))) return fail(b, b.lastFailure);
+                    phase = 0;
+                    return Status.RUNNING;
+                }
+                crafter = null;
+            }
+            int a = crafter == null ? BotBrain.ARRIVED : b.approach(crafter, 4.0);
             if (a == BotBrain.MOVING) return Status.RUNNING;
             if (a == BotBrain.FAILED) return fail(b, "I can't reach the Mechanical Crafters");
         }
@@ -164,6 +212,7 @@ public class CraftTask extends Task {
     // ------------------------------------------------------------------ Create machines
 
     private Status machine(BotBrain b) {
+        if (Boolean.TRUE.equals(portable)) return portableRun(b);
         if (station == null) {
             station = Machines.find(b, opt);
             if (station == null) return fail(b, "there's no working Create machine nearby for " + opt.type().replace("create:", ""));
@@ -229,6 +278,44 @@ public class CraftTask extends Task {
                     + " didn't make anything. Check it has power (and heat, for heated mixing).");
         }
         return Status.RUNNING;
+    }
+
+    /** The bot's own machines: one batch every 1.5 seconds, using up buckets, fuel and blaze cakes as it goes. */
+    private Status portableRun(BotBrain b) {
+        if (++timer < 30) return Status.RUNNING;
+        timer = 0;
+        if (!hasInputs(b, 1)) { phase = 0; return Status.RUNNING; }
+        for (Planner.FluidNeed f : opt.fluids()) {
+            int bank = fluidBank.getOrDefault(f.bucket(), 0);
+            while (bank < f.mb()) {
+                if (b.count(f.bucket()) == 0) { fluidBank.put(f.bucket(), bank); phase = 0; return Status.RUNNING; }
+                b.remove(f.bucket(), 1);
+                b.add(new ItemStack(Items.BUCKET));
+                bank += 1000;
+            }
+            fluidBank.put(f.bucket(), bank);
+        }
+        String heat = Portable.heat(opt);
+        if (heat.equals("HEATED")) {
+            if (b.fuelBank < 100) burnFuel(b, 100);
+            if (b.fuelBank < 100) { phase = 0; return Status.RUNNING; }
+        } else if (heat.equals("SUPERHEATED") && cakeLeft == 0) {
+            Item cake = Portable.item("create:blaze_cake");
+            if (b.count(cake) == 0) { phase = 0; return Status.RUNNING; }
+            b.remove(cake, 1);
+            cakeLeft = 8;
+        }
+        // everything's here: use it up
+        for (Planner.FluidNeed f : opt.fluids()) fluidBank.merge(f.bucket(), -f.mb(), Integer::sum);
+        if (heat.equals("HEATED")) b.fuelBank -= 100;
+        if (heat.equals("SUPERHEATED")) cakeLeft--;
+        consumeInputs(b);
+        for (ItemStack out : Portable.roll(opt)) b.add(out);
+        b.bot.swing(InteractionHand.MAIN_HAND);
+        if (done % 4 == 0) {
+            b.level().playSound(null, b.bot.blockPosition(), SoundEvents.ANVIL_USE, SoundSource.NEUTRAL, 0.3F, 1.6F);
+        }
+        return ++done >= batches ? Status.DONE : Status.RUNNING;
     }
 
     private String resultName() {
