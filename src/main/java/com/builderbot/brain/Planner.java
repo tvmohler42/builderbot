@@ -110,6 +110,22 @@ public final class Planner {
             map.computeIfAbsent(out.getItem(), k -> new ArrayList<>())
                     .add(new Option(kind, type, List.copyOf(inputs), out.copy(), r, fluids));
         }
+        // logs and wood become stripped logs/wood with an axe (no recipe for that, but Create needs them for casings)
+        for (net.minecraft.world.level.block.Block bl : BuiltInRegistries.BLOCK) {
+            Item from = bl.asItem();
+            if (from == Items.AIR) continue;
+            BlockState stripped;
+            try {
+                stripped = net.minecraft.world.item.AxeItem.getAxeStrippingState(bl.defaultBlockState());
+            } catch (Throwable t) {
+                continue;
+            }
+            if (stripped == null) continue;
+            Item to = stripped.getBlock().asItem();
+            if (to == Items.AIR || to == from) continue;
+            map.computeIfAbsent(to, k -> new ArrayList<>())
+                    .add(new Option(Kind.HAND, "builderbot:axe_stripping", List.of(Ingredient.of(from)), new ItemStack(to), null, List.of()));
+        }
         index = map;
     }
 
@@ -208,6 +224,36 @@ public final class Planner {
         }
         out.sort(Comparator.comparingDouble(Choice::cost));
         return out;
+    }
+
+    /** Why an item can't be had: follows the first ingredient it can't get, a few levels down. */
+    public static String whyNot(BotBrain b, Item item) {
+        Ctx ctx = new Ctx(b);
+        StringBuilder sb = new StringBuilder();
+        Item cur = item;
+        Set<Item> seen = new HashSet<>(b.itemsBeingObtained());
+        for (int depth = 0; depth < 5; depth++) {
+            seen.add(cur);
+            List<Option> os = options(b.level(), cur);
+            if (os.isEmpty()) {
+                sb.append(depth == 0 ? "" : ", and ").append("nothing makes ").append(BotBrain.name(cur))
+                        .append(" and I can't find any to mine or in your chests");
+                break;
+            }
+            Item blocker = null;
+            for (Option o : os) {
+                for (Ingredient ing : o.inputs()) {
+                    double best = INF;
+                    for (ItemStack c : ing.getItems()) best = Math.min(best, ctx.cost(c.getItem(), 1, new HashSet<>(seen)));
+                    if (best >= INF && ing.getItems().length > 0) { blocker = ing.getItems()[0].getItem(); break; }
+                }
+                if (blocker != null) break;
+            }
+            if (blocker == null || seen.contains(blocker)) break;
+            sb.append(depth == 0 ? "" : ", which ").append(depth == 0 ? BotBrain.name(cur) + " needs " : "needs ").append(BotBrain.name(blocker));
+            cur = blocker;
+        }
+        return sb.toString();
     }
 
     /** Ways to get an item that aren't recipes or nearby mining: expeditions, portal trips, hunting. */

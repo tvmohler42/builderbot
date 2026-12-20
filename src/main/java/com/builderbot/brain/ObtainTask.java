@@ -69,7 +69,7 @@ public class ObtainTask extends Task {
         }
         if (choiceIdx >= choices.size()) {
             String why = choices.isEmpty()
-                    ? "I don't know how to get " + BotBrain.name(item) + " here (no recipe I can do, nothing to mine, none in nearby chests). Put some in my inventory or a chest near me."
+                    ? "I can't get " + BotBrain.name(item) + ": " + Planner.whyNot(b, item) + ". Put some in my inventory or an approved chest and I'll carry on."
                     : b.lastFailure;
             return fail(b, why);
         }
