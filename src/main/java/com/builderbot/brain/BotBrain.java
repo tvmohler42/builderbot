@@ -579,7 +579,18 @@ public class BotBrain {
         bot.getNavigation().moveTo(t.getX() + 0.5, t.getY(), t.getZ() + 0.5, 1.0);
     }
 
-    private boolean teleportNear(BlockPos t) {
+    /** Teleport right next to a player, even in another dimension. */
+    public void teleportToPlayer(ServerPlayer p) {
+        BlockPos at = p.blockPosition();
+        if (p.level() != level()) {
+            bot.getNavigation().stop();
+            bot.changeDimension(p.serverLevel(), new HopTeleporter(net.minecraft.world.phys.Vec3.atBottomCenterOf(at)));
+            return;
+        }
+        if (!teleportNear(at)) bot.teleportTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5);
+    }
+
+    public boolean teleportNear(BlockPos t) {
         ServerLevel l = level();
         BlockPos best = null;
         double bestD = Double.MAX_VALUE;

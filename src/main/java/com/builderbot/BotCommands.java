@@ -100,6 +100,11 @@ public final class BotCommands {
                                 .then(Commands.argument("count", IntegerArgumentType.integer(1, 1728))
                                         .executes(c -> get(c, IntegerArgumentType.getInteger(c, "count"), true)))))
                 .then(Commands.literal("come").executes(BotCommands::come))
+                .then(Commands.literal("tp").executes(c -> withBot(c, (bot, p) -> {
+                    bot.botBrain().stop();
+                    bot.botBrain().say("Teleporting to you!");
+                    bot.botBrain().teleportToPlayer(p);
+                })))
                 .then(Commands.literal("stop").executes(BotCommands::stop))
                 .then(Commands.literal("status").executes(BotCommands::status))
                 .then(Commands.literal("schematics").executes(BotCommands::listSchematics)));
@@ -875,6 +880,14 @@ public final class BotCommands {
         ServerPlayer player = c.getSource().getPlayerOrException();
         BuilderBotEntity bot = nearestBot(c.getSource(), player);
         if (bot == null) return 0;
+        boolean far = player.level() != bot.level() || player.distanceToSqr(bot) > 48 * 48;
+        if (far && BotConfig.ALLOW_TELEPORT.get()) { // too far to walk: just pop over
+            bot.botBrain().stop();
+            bot.botBrain().setBoss(player.getUUID());
+            bot.botBrain().say("You're far away, so I'm teleporting to you!");
+            bot.botBrain().teleportToPlayer(player);
+            return 1;
+        }
         bot.botBrain().start(new GoToTask(player.blockPosition()), player);
         return 1;
     }

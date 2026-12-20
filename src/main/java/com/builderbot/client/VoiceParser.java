@@ -202,6 +202,7 @@ public final class VoiceParser {
             return Result.cmd("help");
         }
         if (has(t, "stop", "cancel", "never mind", "nevermind", "quit it")) return Result.cmd("stop");
+        if (has(t, "teleport", "tp to me", "tp here", "warp to me", "beam me", "zap to me")) return Result.cmd("tp");
         if (has(t, "come here", "come to me", "come back", "over here", "follow me")) return Result.cmd("come");
         if (has(t, "go home", "go back home", "return home")) return Result.cmd("home");
         if (has(t, "set home", "this is your home", "your home is here", "live here")) return Result.cmd("sethome");

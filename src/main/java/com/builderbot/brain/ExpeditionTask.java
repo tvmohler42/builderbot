@@ -53,6 +53,8 @@ public class ExpeditionTask extends Task {
     private boolean saidHome;
     private final Set<BlockPos> placed = new HashSet<>(); // our own plugs and torches
     private BlockPos startSpot;
+    private BlockPos origin;       // where the bot was before teleporting to a cave
+    private boolean teleported;
     private Direction startDir;
     private int walkTicks;
 
@@ -109,7 +111,15 @@ public class ExpeditionTask extends Task {
         if (phase == 0 && startSpot == null && walkTicks == 0) {
             ServerPlayer p0 = b.boss();
             dir = p0 != null && p0.level() == b.level() ? p0.getDirection() : b.bot.getDirection();
-            if (needsNewStart(b)) {
+            BlockPos cave = BotConfig.ALLOW_TELEPORT.get() ? findCave(b) : null;
+            if (cave != null) { // the smart way: pop into a real cave far from your base
+                origin = b.bot.blockPosition();
+                teleported = true;
+                b.bot.getNavigation().stop();
+                b.bot.teleportTo(cave.getX() + 0.5, cave.getY(), cave.getZ() + 0.5);
+                b.say("Found a cave at " + cave.toShortString() + ", away from your base. Teleporting there to mine.");
+                walkTicks = 1;
+            } else if (needsNewStart(b)) {
                 startSpot = findStart(b);
                 if (startSpot == null) {
                     return fail(b, "I couldn't find a safe spot to start digging away from your base. Take me somewhere open and try again");
@@ -264,8 +274,18 @@ public class ExpeditionTask extends Task {
                     : endReason + ". Heading back.");
         }
         if (trail.size() <= 1) {
+            if (teleported && origin != null) { // back where we started, instead of walking out of the cave
+                teleported = false;
+                b.bot.teleportTo(origin.getX() + 0.5, origin.getY(), origin.getZ() + 0.5);
+            }
             if (b.count(item) >= target || endReason == null) return Status.DONE;
             return fail(b, endReason);
+        }
+        if (teleported && origin != null) { // no need to climb back up the tunnel: teleport home
+            teleported = false;
+            trail.subList(1, trail.size()).clear();
+            b.bot.teleportTo(origin.getX() + 0.5, origin.getY(), origin.getZ() + 0.5);
+            return Status.RUNNING;
         }
         BlockPos here = trail.get(trail.size() - 1);
         BlockPos prev = trail.get(trail.size() - 2);
@@ -363,6 +383,63 @@ public class ExpeditionTask extends Task {
     }
 
     // ------------------------------------------------------------------ safe starting spot
+
+    /**
+     * Look for a real cave (open, dry, underground, well away from any base) near the depth this ore
+     * likes, preferring one with ore showing in its walls. Only searches loaded chunks.
+     */
+    private BlockPos findCave(BotBrain b) {
+        ServerLevel l = b.level();
+        if (l.dimensionType().hasCeiling()) return null;
+        BlockPos o = b.bot.blockPosition();
+        if (b.bot.hasHome() && l.dimension() == b.bot.getHomeDim() && b.bot.getHome().closerThan(o, 160)) o = b.bot.getHome();
+        int min = BotConfig.BASE_SAFE_RADIUS.get() + 16;
+        int low = Math.max(l.getMinBuildHeight() + 5, targetY - 12);
+        BlockPos best = null;
+        int bestScore = Integer.MIN_VALUE, hits = 0;
+        for (int d = min; d <= min + 192 && hits < 60; d += 12) {
+            for (int a = 0; a < 16 && hits < 60; a++) {
+                double ang = a * Math.PI / 8;
+                int x = o.getX() + (int) Math.round(Math.cos(ang) * d), z = o.getZ() + (int) Math.round(Math.sin(ang) * d);
+                if (!l.hasChunk(x >> 4, z >> 4)) continue;
+                int surface = l.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, x, z);
+                for (int y = Math.min(surface - 12, targetY + 48); y >= low; y -= 2) {
+                    BlockPos p = new BlockPos(x, y, z);
+                    if (!caveSpot(b, l, p)) continue;
+                    hits++;
+                    int score = oreScore(l, p) - Math.abs(y - targetY) / 3 - d / 24;
+                    if (score > bestScore) { bestScore = score; best = p; }
+                    break; // one spot per column is enough
+                }
+            }
+        }
+        return best;
+    }
+
+    private boolean caveSpot(BotBrain b, ServerLevel l, BlockPos p) {
+        if (!l.getBlockState(p).isAir() || !l.getBlockState(p.above()).isAir()) return false;
+        BlockState floor = l.getBlockState(p.below());
+        if (!WorldScan.isNaturalTerrain(floor) || floor.getCollisionShape(l, p.below()).isEmpty()) return false;
+        if (l.canSeeSky(p)) return false;
+        int air = 0;
+        for (BlockPos q : BlockPos.betweenClosed(p.offset(-2, -2, -2), p.offset(2, 2, 2))) {
+            BlockState s = l.getBlockState(q);
+            if (!s.getFluidState().isEmpty()) return false; // no water or lava right here
+            if (s.isAir()) air++;
+        }
+        if (air < 30) return false; // a real cave, not a tiny pocket
+        return !b.nearBase(p, true, placed, 2);
+    }
+
+    private int oreScore(ServerLevel l, BlockPos p) {
+        int score = 0;
+        for (BlockPos q : BlockPos.betweenClosed(p.offset(-5, -4, -5), p.offset(5, 4, 5))) {
+            BlockState s = l.getBlockState(q);
+            if (ore != null && ore.blocks().contains(s.getBlock())) score += 12;
+            else if (s.is(net.minecraftforge.common.Tags.Blocks.ORES)) score += 2;
+        }
+        return score;
+    }
 
     /** Is the bot standing in or near a base, where digging down would wreck things? */
     private boolean needsNewStart(BotBrain b) {

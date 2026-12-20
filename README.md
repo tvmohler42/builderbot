@@ -209,6 +209,13 @@ You can also use an OpenAI key: set `aiProvider = "openai"`, `aiApiKey = "sk-...
 
 
 
+
+### Teleporting and smart mining trips
+
+- `/bot tp` (or say "teleport to me") brings the bot to you instantly, even from another dimension. `come` teleports automatically when you're more than 48 blocks away.
+- Mining trips look for a real cave first: dry, open, underground, well away from your base, near the best depth for that ore and with ore showing in the walls. The bot teleports there, mines, and teleports back. If there's no cave nearby it walks away from your base and digs down instead.
+- Turn teleporting off with `allowTeleport = false` in the config.
+
 ### Storage areas with the remote
 
 - Sneak + right-click a block for the first corner, then look at the opposite corner (up to 160 blocks away) and sneak + right-click again. Areas can be up to 512 x 512.
