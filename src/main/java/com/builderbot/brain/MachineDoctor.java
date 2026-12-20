@@ -203,8 +203,70 @@ public final class MachineDoctor {
                 why.add("the " + st.getBlock().getName().getString().toLowerCase() + " at " + p.toShortString() + " is gone (fans need it to process)");
             }
         });
+        // blaze burners: no blaze, or out of fuel
+        m.blocks().forEach((p, st) -> {
+            BlockState now = l.getBlockState(p);
+            if (!FuelBurnerTask.isBurner(now)) return;
+            String heat = "";
+            for (net.minecraft.world.level.block.state.properties.Property<?> prop : now.getProperties()) {
+                if (prop.getName().equals("blaze")) heat = now.getValue(prop).toString().toLowerCase();
+            }
+            if (heat.equals("none")) why.add("the blaze burner at " + p.toShortString() + " has no blaze in it");
+            else if (heat.equals("smouldering")) why.add("the blaze burner at " + p.toShortString() + " is out of fuel (say \"supply\" and I'll feed it lava buckets)");
+        });
+        // parts that are missing or different from the schematic / how it was when I learned it
+        Map<String, Integer> wrong = new LinkedHashMap<>();
+        Map<String, BlockPos> example = new LinkedHashMap<>();
+        int total = 0;
+        for (Map.Entry<BlockPos, BlockState> e : m.blocks().entrySet()) {
+            if (e.getValue().isAir() || isCatalyst(e.getValue())) continue;
+            total++;
+            if (l.getBlockState(e.getKey()).getBlock() == e.getValue().getBlock()) continue;
+            String n = e.getValue().getBlock().getName().getString().toLowerCase();
+            wrong.merge(n, 1, Integer::sum);
+            example.putIfAbsent(n, e.getKey());
+        }
+        int bad = wrong.values().stream().mapToInt(Integer::intValue).sum();
+        if (bad > 0 && bad <= Math.max(3, total * 3 / 10)) {
+            why.add(bad + " part(s) are missing or wrong compared to the schematic: " + wrong.entrySet().stream()
+                    .sorted((a, c) -> c.getValue() - a.getValue()).limit(4)
+                    .map(e -> e.getValue() + " " + e.getKey() + " (e.g. at " + example.get(e.getKey()).toShortString() + ")")
+                    .collect(java.util.stream.Collectors.joining(", ")) + ". Say \"rebuild " + m.name() + "\" to put them back");
+        } else if (bad > total * 3 / 10 && total > 0) {
+            why.add("it looks very different from its schematic (" + bad + " of " + total + " parts don't match). Is it the right schematic, or did it get moved?");
+        }
         why.addAll(problems(l, m.blocks().keySet()));
         return why;
+    }
+
+    private static final Map<String, String> GOAL_ALIASES = Map.of("cobble", "cobblestone", "xp", "experience_nugget",
+            "exp", "experience_nugget", "experience", "experience_nugget", "andesite", "andesite_alloy", "brick", "brick");
+    private static final Set<String> GOAL_SKIP = Set.of("farm", "farms", "machine", "machines", "generator", "gen", "auto", "automatic",
+            "factory", "the", "my", "small", "big", "mini", "compact", "simple", "basic", "advanced", "setup", "build", "schematic",
+            "create", "design", "maker", "station", "plant", "fully", "afk", "mk", "new", "old", "final", "test", "copy", "infinite", "line");
+
+    /**
+     * What a machine is for, from its name: "iron_farm" makes iron (nuggets, ingots, raw or crushed
+     * iron), "cobble_gen" makes cobblestone, "wool farm" makes wool. Empty if the name doesn't say.
+     */
+    public static Set<Item> goalItems(String name) {
+        Set<Item> out = new LinkedHashSet<>();
+        for (String w : name.toLowerCase().split("[^a-z]+")) {
+            if (w.length() < 2 || GOAL_SKIP.contains(w)) continue;
+            String s = GOAL_ALIASES.getOrDefault(w, w.length() > 4 && w.endsWith("s") ? w.substring(0, w.length() - 1) : w);
+            for (net.minecraft.resources.ResourceLocation id : net.minecraft.core.registries.BuiltInRegistries.ITEM.keySet()) {
+                String p = id.getPath();
+                if (p.equals(s) || p.equals(s + "_ingot") || p.equals(s + "_nugget") || p.equals("raw_" + s) || p.equals("crushed_raw_" + s)
+                        || p.equals("crushed_" + s) || p.equals("white_" + s) || p.equals(s + "_dust")) {
+                    out.add(net.minecraft.core.registries.BuiltInRegistries.ITEM.get(id));
+                }
+            }
+        }
+        return out;
+    }
+
+    public static String goalName(Set<Item> goal) {
+        return goal.stream().limit(3).map(BotBrain::name).collect(java.util.stream.Collectors.joining(" / "));
     }
 
     /** Water, lava and fire that fans use to wash, smelt and haunt items. */

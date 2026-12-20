@@ -84,10 +84,28 @@ public class LearnTask extends Task {
             was.forEach((it, n) -> { int d = n - now.getOrDefault(it, 0); if (d > 0) used.merge(it, d, Integer::sum); });
         });
         int total = made.values().stream().mapToInt(Integer::intValue).sum();
-        int perMinute = total * 1200 / WATCH_TICKS;
+        int perMinute = total * 1200 / WATCH_TICKS; // may be replaced by the rate of what it's for
 
+        java.util.Set<Item> goal = MachineDoctor.goalItems(name);
         String watch;
-        if (total > 0) {
+        if (!goal.isEmpty()) { // the name says what it's for: judge it on that
+            int goalMade = made.entrySet().stream().filter(e -> goal.contains(e.getKey())).mapToInt(Map.Entry::getValue).sum();
+            int goalPerMin = goalMade * 1200 / WATCH_TICKS;
+            if (goalMade > 0) {
+                watch = "It's a " + MachineDoctor.goalName(goal) + " machine, and it works: it made " + goalMade + " "
+                        + MachineDoctor.goalName(goal) + " while I watched (about " + goalPerMin + " a minute)."
+                        + (total > goalMade ? " It also made " + list(made) + "." : "");
+                perMinute = goalPerMin;
+            } else {
+                List<String> why = MachineDoctor.diagnose(b.level(), learned);
+                watch = "It's supposed to make " + MachineDoctor.goalName(goal) + ", but in 30 seconds it made none"
+                        + (total > 0 ? " (it made " + list(made) + " instead)" : "") + ". "
+                        + (why.isEmpty() ? "I couldn't see anything broken: maybe it sends the " + MachineDoctor.goalName(goal)
+                        + " somewhere outside the machine, it's waiting on input, or it's just slow."
+                        : "Here's why: " + String.join("; ", why) + ".");
+                perMinute = 0;
+            }
+        } else if (total > 0) {
             watch = "While I watched, it made " + list(made) + " (about " + perMinute + " items a minute)"
                     + (used.isEmpty() ? "" : " and used " + list(used)) + ". That's what I'll expect from now on.";
         } else {

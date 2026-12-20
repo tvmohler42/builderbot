@@ -211,6 +211,15 @@ You can also use an OpenAI key: set `aiProvider = "openai"`, `aiApiKey = "sk-...
 
 
 
+
+### It knows what a machine is for
+
+The machine's name says what it should make: a schematic called `iron_farm` (or "learn this as iron") means
+iron nuggets, ingots, raw or crushed iron; `cobble_gen` means cobblestone; `wool_farm` means wool. When it
+learns or maintains the machine it checks that thing is actually coming out, and if not it says why:
+parts missing compared to the schematic, blaze burners out of fuel or without a blaze, parts not spinning,
+overstressed, full output chests, deployers that lost their item, missing water/lava for fans.
+
 ### Blaze burners and supplies
 
 - `maintain` now feeds blaze burners that are running low: lava buckets first (they last longest), then coal blocks, coal, charcoal or logs from your approved storage. Empty buckets come back to storage.

@@ -172,15 +172,25 @@ public class MaintainTask extends Task {
                     step++;
                     return Status.RUNNING;
                 }
+                java.util.Set<Item> goal = MachineDoctor.goalItems(m.name());
                 if (watchStart < 0) {
                     watchStart = 0;
                     watchTicks = 0;
-                    watchBefore = MachineDoctor.totalItems(l, m.watched());
+                    watchBefore = goal.isEmpty() ? MachineDoctor.totalItems(l, m.watched()) : goalCount(l, m, goal);
                     int a = b.approach(m.center(), 6.0);
                     return Status.RUNNING;
                 }
                 if (++watchTicks < WATCH_TICKS) return Status.RUNNING;
-                int gained = MachineDoctor.totalItems(l, m.watched()) - watchBefore;
+                int gained = (goal.isEmpty() ? MachineDoctor.totalItems(l, m.watched()) : goalCount(l, m, goal)) - watchBefore;
+                if (!goal.isEmpty() && gained <= 0) {
+                    needsYou.add("it's not making " + MachineDoctor.goalName(goal) + " (nothing came out in 20 seconds)");
+                    List<String> why = MachineDoctor.diagnose(l, m);
+                    if (why.isEmpty()) why.add("I can't see anything broken. Check its input supply and where its output goes");
+                    needsYou.addAll(why);
+                    watchStart = -1;
+                    step++;
+                    return Status.RUNNING;
+                }
                 int perMinute = Math.max(0, gained) * 1200 / WATCH_TICKS;
                 if (gained > 0) {
                     production = "making about " + perMinute + " items a minute" + (m.rate() > 0 ? " (normal is about " + m.rate() + ")" : "");
@@ -226,6 +236,14 @@ public class MaintainTask extends Task {
             }
         }
         return Status.RUNNING;
+    }
+
+    private static int goalCount(ServerLevel l, LearnedMachine m, java.util.Set<Item> goal) {
+        int n = 0;
+        for (Map<Item, Integer> c : MachineDoctor.contents(l, m.watched()).values()) {
+            for (Map.Entry<Item, Integer> e : c.entrySet()) if (goal.contains(e.getKey())) n += e.getValue();
+        }
+        return n;
     }
 
     private void report(BotBrain b, LearnedMachine m) {
