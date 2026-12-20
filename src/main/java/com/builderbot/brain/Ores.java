@@ -33,6 +33,12 @@ public final class Ores {
         BEST_Y.put("minecraft:raw_copper", 48);
         BEST_Y.put("minecraft:coal", 48);
         BEST_Y.put("minecraft:emerald", 100);
+        BEST_Y.put("minecraft:andesite", 40);
+        BEST_Y.put("minecraft:diorite", 40);
+        BEST_Y.put("minecraft:granite", 40);
+        BEST_Y.put("minecraft:tuff", -20);
+        BEST_Y.put("minecraft:calcite", 40);
+        BEST_Y.put("minecraft:cobbled_deepslate", -10);
         BEST_Y.put("create:raw_zinc", 40);
         BEST_Y.put("minecraft:ancient_debris", 15);
         BEST_Y.put("minecraft:quartz", 30);
@@ -59,6 +65,12 @@ public final class Ores {
             for (Item it : WorldScan.drops(level, bl.defaultBlockState(), BlockPos.ZERO)) {
                 (isNether ? nether : overworld).computeIfAbsent(it, k -> new HashSet<>()).add(bl);
             }
+        }
+        // common underground stone: dig for it like an ore (andesite for Create's andesite alloy, etc.)
+        for (Block bl : new Block[]{net.minecraft.world.level.block.Blocks.ANDESITE, net.minecraft.world.level.block.Blocks.DIORITE,
+                net.minecraft.world.level.block.Blocks.GRANITE, net.minecraft.world.level.block.Blocks.TUFF,
+                net.minecraft.world.level.block.Blocks.CALCITE, net.minecraft.world.level.block.Blocks.DEEPSLATE}) {
+            for (Item it : WorldScan.drops(level, bl.defaultBlockState(), BlockPos.ZERO)) overworld.computeIfAbsent(it, k -> new HashSet<>()).add(bl);
         }
         Map<Item, Info> m = new HashMap<>();
         nether.forEach((it, bl) -> m.put(it, new Info(bl, true, y(it, 30))));

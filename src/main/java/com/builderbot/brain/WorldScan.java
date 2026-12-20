@@ -83,6 +83,12 @@ public class WorldScan {
                 }
             }
         }
+        // every chest you approved counts, however far away (as long as it's loaded), not just the ones close by
+        Set<BlockPos> seen = new HashSet<>(containers);
+        for (BlockPos p : allowed) {
+            if (seen.contains(p) || !level.isLoaded(p)) continue;
+            if (handler(level, p, null) != null) { containers.add(p.immutable()); seen.add(p); }
+        }
     }
 
     // ---------------------------------------------------------------- natural resources

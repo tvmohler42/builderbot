@@ -269,13 +269,20 @@ public final class Planner {
             return b.count(it) + storage.getOrDefault(it, 0);
         }
 
+        /** Set when an answer was cut short (loop or depth limit), so it isn't remembered as the final word. */
+        boolean cut;
+        int work;
+
         double cost(Item item, int depth, Set<Item> visiting) {
-            if (item == Items.AIR || visiting.contains(item)) return INF;
+            if (item == Items.AIR) return INF;
+            if (visiting.contains(item)) { cut = true; return INF; }
             if (stock(item) > 0) return 0;
-            if (depth > MAX_DEPTH) return INF;
+            if (depth > MAX_DEPTH) { cut = true; return INF; }
             Double m = memo.get(item);
             if (m != null) return m;
-            memo.put(item, INF); // guard against loops while we work it out
+            if (++work > 40000) { cut = true; return INF; } // enormous recipe trees: give up rather than freeze the game
+            boolean outerCut = cut;
+            cut = false;
 
             double best = b.scan().hasSource(item) ? 2.0 : INF;
             for (How h : specialWays(b, item)) {
@@ -289,7 +296,9 @@ public final class Planner {
             visiting.add(item);
             for (Option o : options(b.level(), item)) best = Math.min(best, optionCost(o, depth, visiting));
             visiting.remove(item);
-            memo.put(item, best);
+            // only remember answers that didn't depend on where we came from (or that found a way anyway)
+            if (!cut || best < INF) memo.put(item, best);
+            cut = outerCut || cut;
             return best;
         }
 
