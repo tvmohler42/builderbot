@@ -121,6 +121,8 @@ public class LearnTask extends Task {
         b.say("Got it! '" + name + "': " + learned.summary());
         java.nio.file.Path file = Blueprints.exportSchematic(learned);
         if (file != null) b.say("I saved it as the schematic " + file.getFileName() + ". Say \"copy " + name + "\" to build another one.");
+        net.minecraft.server.level.ServerPlayer boss = b.boss();
+        if (boss != null) com.builderbot.ai.AiBrain.explainMachine(b.bot, boss, name);
         b.say("Say \"maintain\" and I'll check it's still making things and fix what I can. /bot autocare <minutes> does it automatically.");
         return Status.DONE;
     }

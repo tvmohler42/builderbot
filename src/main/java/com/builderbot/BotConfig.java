@@ -24,6 +24,7 @@ public final class BotConfig {
     public static final ForgeConfigSpec.ConfigValue<String> AI_MODEL;
     public static final ForgeConfigSpec.ConfigValue<String> AI_PROVIDER;
     public static final ForgeConfigSpec.ConfigValue<String> AI_URL;
+    public static final ForgeConfigSpec.BooleanValue AI_EVERYTHING;
 
     static {
         ForgeConfigSpec.Builder b = new ForgeConfigSpec.Builder();
@@ -66,6 +67,10 @@ public final class BotConfig {
                         "  \"openai\"    = OpenAI (needs an OpenAI key in aiApiKey), or any OpenAI-compatible server set in aiUrl",
                         "  \"off\"       = no AI brain")
                 .define("aiProvider", "auto");
+        AI_EVERYTHING = b.comment("With a cloud AI (an API key), send every request to the AI brain first, so it understands",
+                        "anything you say and decides what to do. Instant commands (stop, come, teleport) stay instant.",
+                        "Off, or with a local AI, the quick built-in rules go first and the AI only handles what they don't get.")
+                .define("aiForEverything", true);
         AI_URL = b.comment("For \"local\"/\"openai\": the chat completions address. Ollama on this PC: http://localhost:11434/v1/chat/completions",
                         "If the Minecraft server runs on a different computer than Ollama, use that PC's address, e.g. http://192.168.1.50:11434/v1/chat/completions",
                         "(and start Ollama with OLLAMA_HOST=0.0.0.0 so other computers can reach it). OpenAI: https://api.openai.com/v1/chat/completions")

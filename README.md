@@ -249,6 +249,15 @@ loaded) and the nearest place to dig it up. Fetching, gathering and building tel
 24 blocks away (`teleportDistance` in the config), and gathering searches the whole loaded world, not just nearby.
 
 
+
+### AI for everything
+
+With a cloud AI key (Claude, OpenRouter, OpenAI), every request goes to the AI brain first: it works out what you
+mean, looks around, checks recipes and machines, and runs the commands itself, several in a row for bigger jobs.
+"Stop", "come", "teleport to me", "status" and "show me" stay instant. It also explains every machine it learns and
+reviews maintenance problems every 5 minutes. Turn it off with `aiForEverything = false`. With the free local
+Ollama brain the quick built-in rules go first (local models are slower).
+
 ### When it doesn't know, it asks its AI brain
 
 If the recipe planner can't find a way to get something (for a build, a fetch, a craft, anything), the bot asks the

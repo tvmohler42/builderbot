@@ -37,7 +37,7 @@ public final class AiBrain {
     private static final Gson GSON = new Gson();
     private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build();
     private static final String URL = "https://api.anthropic.com/v1/messages";
-    private static final int MAX_STEPS = 10;
+    private static final int MAX_STEPS = 16;
 
     /** Recent conversation per bot (plain text turns), so follow-up questions make sense. */
     private static final Map<UUID, Deque<JsonObject>> HISTORY = new ConcurrentHashMap<>();
@@ -64,6 +64,20 @@ public final class AiBrain {
     private static boolean openAiStyle() {
         String p = provider();
         return p.equals("local") || p.equals("ollama") || p.equals("openai");
+    }
+
+    /** Every request goes to the AI first (a cloud AI with aiForEverything on). */
+    public static boolean everything() {
+        String p = provider();
+        return enabled() && BotConfig.AI_EVERYTHING.get() && !p.equals("local") && !p.equals("ollama");
+    }
+
+    /** Right after learning a machine: have the AI look it over and explain it. */
+    public static void explainMachine(BuilderBotEntity bot, ServerPlayer player, String machine) {
+        if (!everything()) return;
+        run(bot, player, "[Automatic] I just learned the machine '" + machine + "'. Look at it with inspect_machine (and inspect_area if needed), "
+                + "then tell the owner in 2-3 short sentences what it does, what it needs (inputs, fuel, power) and anything that looks wrong or "
+                + "could be better, naming the block and where.", true);
     }
 
     public static boolean enabled() {

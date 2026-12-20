@@ -221,7 +221,8 @@ public class MaintainTask extends Task {
                     long now = l.getGameTime();
                     Long last = LAST_ADVICE.get(key);
                     net.minecraft.server.level.ServerPlayer boss = b.boss();
-                    if (boss != null && (last == null || now - last > 36000)) {
+                    long gap = com.builderbot.ai.AiBrain.everything() ? 6000 : 36000; // 5 minutes with the AI doing everything
+                    if (boss != null && (last == null || now - last > gap)) {
                         LAST_ADVICE.put(key, now);
                         com.builderbot.ai.AiBrain.adviseMachine(b.bot, boss, m.name(), new ArrayList<>(needsYou));
                     }

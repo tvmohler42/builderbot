@@ -262,17 +262,17 @@ public final class VoiceCall {
             showHeard(text, r.command());
             if (r.command() != null) {
                 RemoteScreen.log("You: \"" + text + "\" -> " + r.command());
-                ClientAccess.send(r.command(), to);
+                ClientAccess.send("hear " + r.command() + " || " + text, to);
             } else if (named != null) {
                 if (r.addressed() && text.trim().split("\\s+").length <= 2) { // just its name
                     speak("Yes?");
                     return;
                 }
                 RemoteScreen.log("You: \"" + text + "\"");
-                ClientAccess.send("ask " + text, to); // the AI brain answers anything else
+                ClientAccess.send("hear  || " + text, to); // the AI brain answers anything else
             } else if (r.error() != null) { // the simple rules didn't get it: let the AI brain work it out
                 RemoteScreen.log("You: \"" + text + "\"");
-                ClientAccess.send("ask " + text, to);
+                ClientAccess.send("hear  || " + text, to);
             }
             // with no name set, other talk is ignored (so normal chatter isn't sent anywhere)
         });

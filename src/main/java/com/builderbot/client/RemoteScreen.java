@@ -98,8 +98,8 @@ public class RemoteScreen extends Screen {
         if (text.isEmpty()) return;
         VoiceParser.Result r = VoiceParser.parse(text);
         if (r.hangUp()) VoiceCall.stop();
-        else if (r.command() != null) send(r.command());
-        else send(looksLikeCommand(text) ? text : "ask " + text); // a raw /bot command, or a question for the AI brain
+        else if (looksLikeCommand(text)) send(text); // a raw /bot command
+        else send("hear " + (r.command() == null ? "" : r.command()) + " || " + text); // the AI brain (or the quick rules) take it
         sayBox.setValue("");
     }
 

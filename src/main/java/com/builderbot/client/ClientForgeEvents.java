@@ -19,7 +19,7 @@ import java.util.Set;
 public final class ClientForgeEvents {
     /** First words that mean a message is already a raw /bot command. */
     private static final Set<String> RAW = Set.of("farm", "autocollect", "autocare", "learn", "forget", "maintain", "machines",
-            "collect", "sort", "build", "copy", "rebuild", "improve", "undo", "ranch", "cropfarm", "tend", "autofarm", "fields", "food", "autofood", "suit", "armory", "gear", "chest", "area", "give", "feed", "equip", "trust", "untrust", "trusted", "move", "fill", "help", "guide", "protect", "unprotect", "protections", "guard", "ask", "autopilot", "get", "mine", "craft", "gather", "come", "tp", "mods", "supply", "show", "where", "upgrade", "upgrades", "stop", "status", "sethome", "home", "check", "name");
+            "collect", "sort", "build", "copy", "rebuild", "improve", "undo", "ranch", "cropfarm", "tend", "autofarm", "fields", "food", "autofood", "suit", "armory", "gear", "chest", "area", "give", "feed", "equip", "trust", "untrust", "trusted", "move", "fill", "help", "guide", "protect", "unprotect", "protections", "guard", "ask", "autopilot", "get", "mine", "craft", "gather", "come", "tp", "mods", "supply", "show", "where", "upgrade", "upgrades", "hear", "stop", "status", "sethome", "home", "check", "name");
 
     /** Holding the remote: sneak + scroll changes the height of the area you just made (Ctrl too = move its floor). */
     @SubscribeEvent
@@ -72,9 +72,8 @@ public final class ClientForgeEvents {
         }
         VoiceParser.Result r = VoiceParser.parse(rest);
         if (r.hangUp()) VoiceCall.stop();
-        else if (r.command() != null) ClientAccess.send(r.command(), bot.id());
-        else if (RAW.contains(rest.split(" ")[0].toLowerCase())) ClientAccess.send(rest, bot.id());
-        else ClientAccess.send("ask " + rest, bot.id()); // the AI brain (or a friendly "didn't understand") takes it from here
+        else if (RAW.contains(rest.split(" ")[0].toLowerCase()) && r.command() == null) ClientAccess.send(rest, bot.id());
+        else ClientAccess.send("hear " + (r.command() == null ? "" : r.command()) + " || " + rest, bot.id()); // AI first (or the quick rules)
     }
 
     @SubscribeEvent

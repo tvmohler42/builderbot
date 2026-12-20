@@ -197,6 +197,8 @@ public final class BotCommands {
                     bot.botBrain().say("Home set here. I'll use the " + all.size() + " chests around it" + (added > 0 ? " (" + added + " new)" : "")
                             + ", and made a storage area called 'home' around them, so new chests you put there count too.");
                 })))
+                .then(Commands.literal("hear").then(Commands.argument("text", StringArgumentType.greedyString())
+                        .executes(c -> withBot(c, (bot, p) -> hear(bot, p, StringArgumentType.getString(c, "text"))))))
                 .then(Commands.literal("ask").then(Commands.argument("text", StringArgumentType.greedyString())
                         .executes(c -> withBot(c, (bot, p) -> com.builderbot.ai.AiBrain.ask(bot, p, StringArgumentType.getString(c, "text"))))))
                 .then(Commands.literal("autopilot")
@@ -776,6 +778,32 @@ public final class BotCommands {
         }
         brain.setBoss(p.getUUID());
         brain.say(sb.toString().trim());
+    }
+
+    private static final java.util.Set<String> INSTANT = java.util.Set.of("stop", "come", "tp", "status", "home", "show", "upgrades", "help", "guide");
+
+    /**
+     * Something you said (voice, chat or the phone), with the quick parser's guess: "cmd || what you said".
+     * With the AI doing everything, it goes to the AI (instant commands still run right away).
+     */
+    private static void hear(BuilderBotEntity bot, ServerPlayer p, String raw) {
+        int i = raw.indexOf(" || ");
+        String cmd = i >= 0 ? raw.substring(0, i).trim() : "";
+        String text = i >= 0 ? raw.substring(i + 4).trim() : raw.trim();
+        String first = cmd.isEmpty() ? "" : cmd.split(" ")[0];
+        boolean ai = com.builderbot.ai.AiBrain.everything();
+        if (!cmd.isEmpty() && (!ai || INSTANT.contains(first))) {
+            java.util.UUID prev = REMOTE_TARGET.get();
+            REMOTE_TARGET.set(bot.getUUID());
+            try {
+                p.getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "bot " + cmd);
+            } finally {
+                REMOTE_TARGET.set(prev);
+            }
+            return;
+        }
+        com.builderbot.ai.AiBrain.ask(bot, p, text + (cmd.isEmpty() ? "" : "\n(The quick parser thought this means the command: " + cmd
+                + ". Use it if it fits, or do something better.)"));
     }
 
     private static void supply(BuilderBotEntity bot, ServerPlayer p, @org.jetbrains.annotations.Nullable String name) {
