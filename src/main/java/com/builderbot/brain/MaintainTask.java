@@ -184,7 +184,7 @@ public class MaintainTask extends Task {
                 int gained = (goal.isEmpty() ? MachineDoctor.totalItems(l, m.watched()) : goalCount(l, m, goal)) - watchBefore;
                 if (!goal.isEmpty() && gained <= 0) {
                     needsYou.add("it's not making " + MachineDoctor.goalName(goal) + " (nothing came out in 20 seconds)");
-                    List<String> why = MachineDoctor.diagnose(l, m);
+                    List<String> why = MachineDoctor.diagnose(l, m, b);
                     if (why.isEmpty()) why.add("I can't see anything broken. Check its input supply and where its output goes");
                     needsYou.addAll(why);
                     watchStart = -1;
@@ -196,11 +196,11 @@ public class MaintainTask extends Task {
                     production = "making about " + perMinute + " items a minute" + (m.rate() > 0 ? " (normal is about " + m.rate() + ")" : "");
                     if (m.rate() > 0 && perMinute * 3 < m.rate()) {
                         needsYou.add("it's running slow: about " + perMinute + "/min instead of " + m.rate() + "/min");
-                        needsYou.addAll(MachineDoctor.diagnose(l, m));
+                        needsYou.addAll(MachineDoctor.diagnose(l, m, b));
                     }
                 } else if (m.rate() > 0) {
                     needsYou.add("it's not making anything (it made about " + m.rate() + " a minute when I learned it)");
-                    List<String> why = MachineDoctor.diagnose(l, m);
+                    List<String> why = MachineDoctor.diagnose(l, m, b);
                     if (why.isEmpty()) why.add("I can't see why. Check its input supply and where its output goes");
                     needsYou.addAll(why);
                 } else {
@@ -212,7 +212,7 @@ public class MaintainTask extends Task {
             }
             case 6 -> { // things only you can fix
                 step++;
-                for (String p : MachineDoctor.problems(l, m.blocks().keySet())) if (!needsYou.contains(p)) needsYou.add(p);
+                for (String p : MachineDoctor.diagnose(l, m, b)) if (!needsYou.contains(p)) needsYou.add(p);
             }
             default -> {
                 report(b, m);
@@ -259,6 +259,7 @@ public class MaintainTask extends Task {
         StringBuilder sb = new StringBuilder(name).append(": ");
         if (!fixed.isEmpty()) sb.append("I ").append(String.join(", ", fixed)).append(". ");
         if (!needsYou.isEmpty()) sb.append("Needs you: ").append(String.join("; ", needsYou)).append(".");
+        if (!needsYou.isEmpty() && !b.problemSpots().isEmpty()) sb.append(" I marked the problems with red sparks. Say \"show me\" and I'll take you to each one.");
         b.say(sb.toString().trim());
     }
 

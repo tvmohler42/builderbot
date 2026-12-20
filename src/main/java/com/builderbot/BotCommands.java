@@ -107,6 +107,11 @@ public final class BotCommands {
                             + mods.stream().map(m -> m.getDisplayName()).filter(n -> !n.equals("Minecraft") && !n.equals("Forge")).limit(12)
                             .collect(java.util.stream.Collectors.joining(", ")) + "...");
                 })))
+                .then(Commands.literal("show").executes(c -> withBot(c, (bot, p) -> {
+                    var e = bot.botBrain().nextProblem();
+                    if (e == null) { bot.botBrain().say("I haven't found any problems to show you. Say \"maintain\" or \"check\" first."); return; }
+                    bot.botBrain().start(new com.builderbot.brain.ShowProblemTask(e.getKey(), e.getValue()), p);
+                })))
                 .then(Commands.literal("tp").executes(c -> withBot(c, (bot, p) -> {
                     bot.botBrain().stop();
                     bot.botBrain().say("Teleporting to you!");

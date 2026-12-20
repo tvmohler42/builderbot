@@ -188,19 +188,45 @@ public final class MachineDoctor {
      * Why a machine might not be producing: full outputs, empty deployers, missing water/fire/lava,
      * plus the spinning/stress/fuel problems.
      */
+    /** Problems found during a diagnosis, by the block they're about, so the bot can mark them in the world. */
+    private static Map<BlockPos, String> spots;
+
+    private static void spot(BlockPos p, String text) {
+        if (spots != null && p != null) spots.putIfAbsent(p.immutable(), text);
+    }
+
+    /** Diagnose and mark every problem spot in the world for the bot's owner (red sparks; "show me" walks there). */
+    public static List<String> diagnose(ServerLevel l, LearnedMachine m, BotBrain markFor) {
+        spots = new LinkedHashMap<>();
+        try {
+            List<String> why = diagnose(l, m);
+            if (markFor != null && !spots.isEmpty()) markFor.markProblems(spots);
+            return why;
+        } finally {
+            spots = null;
+        }
+    }
+
     public static List<String> diagnose(ServerLevel l, LearnedMachine m) {
         List<String> why = new ArrayList<>();
         for (BlockPos p : m.watched()) {
             IItemHandler h = WorldScan.handler(l, p, null);
-            if (h != null && h.getSlots() > 0 && fullness(h) >= 0.99F) why.add("the chest at " + p.toShortString() + " is completely full");
+            if (h != null && h.getSlots() > 0 && fullness(h) >= 0.99F) {
+                why.add("the chest at " + p.toShortString() + " is completely full");
+                spot(p, "This chest is completely full, so the machine has nowhere to put things.");
+            }
         }
         m.held().forEach((p, it) -> {
             IItemHandler h = WorldScan.handler(l, p, null);
-            if (h != null && h.getSlots() > 0 && h.getStackInSlot(0).isEmpty()) why.add("the deployer at " + p.toShortString() + " lost its " + BotBrain.name(it));
+            if (h != null && h.getSlots() > 0 && h.getStackInSlot(0).isEmpty()) {
+                why.add("the deployer at " + p.toShortString() + " lost its " + BotBrain.name(it));
+                spot(p, "This deployer needs its " + BotBrain.name(it) + " back.");
+            }
         });
         m.blocks().forEach((p, st) -> {
             if (isCatalyst(st) && !l.getBlockState(p).is(st.getBlock())) {
                 why.add("the " + st.getBlock().getName().getString().toLowerCase() + " at " + p.toShortString() + " is gone (fans need it to process)");
+                spot(p, "There should be " + st.getBlock().getName().getString().toLowerCase() + " here for the fans.");
             }
         });
         // blaze burners: no blaze, or out of fuel
@@ -211,9 +237,47 @@ public final class MachineDoctor {
             for (net.minecraft.world.level.block.state.properties.Property<?> prop : now.getProperties()) {
                 if (prop.getName().equals("blaze")) heat = now.getValue(prop).toString().toLowerCase();
             }
-            if (heat.equals("none")) why.add("the blaze burner at " + p.toShortString() + " has no blaze in it");
-            else if (heat.equals("smouldering")) why.add("the blaze burner at " + p.toShortString() + " is out of fuel (say \"supply\" and I'll feed it lava buckets)");
+            String wantHeat = property(st, "blaze");
+            if (heat.equals("none")) {
+                why.add("the blaze burner at " + p.toShortString() + " has no blaze in it");
+                spot(p, "This blaze burner is empty: it needs a blaze caught with an empty blaze burner.");
+            } else if (heat.equals("smouldering")) {
+                why.add("the blaze burner at " + p.toShortString() + " is out of fuel (say \"supply\" and I'll feed it lava buckets)");
+                spot(p, "This blaze burner is out of fuel. Say \"supply\" and I'll feed it lava buckets.");
+            } else if ("seething".equalsIgnoreCase(wantHeat) && !heat.equals("seething")) {
+                why.add("the blaze burner at " + p.toShortString() + " isn't hot enough: it needs to be superheated (feed it a blaze cake)");
+                spot(p, "This blaze burner isn't hot enough. It needs a blaze cake to get superheated.");
+            }
         });
+        // levers, clutches and gearshifts set differently from the schematic / when I learned it
+        Set<Item> goal = goalItems(m.name());
+        m.blocks().forEach((p, want) -> {
+            BlockState now = l.getBlockState(p);
+            if (now.getBlock() != want.getBlock()) return;
+            ResourceLocation id = ForgeRegistries.BLOCKS.getKey(want.getBlock());
+            String path = id == null ? "" : id.getPath();
+            String wp = property(want, "powered"), np = property(now, "powered");
+            if (wp == null || np == null || wp.equals(np)) return;
+            if (want.getBlock() instanceof net.minecraft.world.level.block.LeverBlock) {
+                why.add("the lever at " + p.toShortString() + " needs to be flipped " + ("true".equals(wp) ? "on" : "off"));
+                spot(p, "Flip this lever " + ("true".equals(wp) ? "on" : "off") + ".");
+            } else if (path.equals("clutch") || path.equals("gearshift")) {
+                String what = path.equals("clutch") ? ("true".equals(np) ? "is disengaged (it's getting redstone power), so nothing past it turns"
+                        : "is engaged but was disengaged before") : "is turning things the other way than before";
+                why.add("the " + path + " at " + p.toShortString() + " " + what);
+                spot(p, "This " + path + " " + what + ". Check the lever or redstone next to it.");
+            }
+        });
+        // deployers with nothing in their hand
+        boolean wool = goal.stream().anyMatch(it -> net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(it).getPath().contains("wool"));
+        for (BlockPos p : m.blocks().keySet()) {
+            if (m.held().containsKey(p) || !WorldScan.isBlock(l, p, "create:deployer")) continue;
+            IItemHandler h = WorldScan.handler(l, p, null);
+            if (h == null || h.getSlots() == 0 || !h.getStackInSlot(0).isEmpty()) continue;
+            String need = wool ? "shears" : "an item to use";
+            why.add("the deployer at " + p.toShortString() + " is empty: it needs " + need);
+            spot(p, "This deployer is empty. Give it " + need + ".");
+        }
         // parts that are missing or different from the schematic / how it was when I learned it
         Map<String, Integer> wrong = new LinkedHashMap<>();
         Map<String, BlockPos> example = new LinkedHashMap<>();
@@ -225,6 +289,7 @@ public final class MachineDoctor {
             String n = e.getValue().getBlock().getName().getString().toLowerCase();
             wrong.merge(n, 1, Integer::sum);
             example.putIfAbsent(n, e.getKey());
+            if (wrong.get(n) <= 3) spot(e.getKey(), "A " + n + " should be here (it's in the schematic).");
         }
         int bad = wrong.values().stream().mapToInt(Integer::intValue).sum();
         if (bad > 0 && bad <= Math.max(3, total * 3 / 10)) {
@@ -363,8 +428,15 @@ public final class MachineDoctor {
             out.add(stressed.size() + " overstressed network(s), near " + stressed.values().stream().limit(3)
                     .map(BlockPos::toShortString).collect(Collectors.joining(", ")) + ". Add more power or slow it down");
         }
-        stopped.forEach((name, list) -> out.add(list.size() + " " + name + " not spinning (at " + list.get(0).toShortString() + ")"));
-        if (!cold.isEmpty()) out.add(cold.size() + " Blaze Burner(s) out of fuel (at " + cold.get(0).toShortString() + ")");
+        stopped.forEach((name, list) -> {
+            out.add(list.size() + " " + name + " not spinning (at " + list.get(0).toShortString() + ")");
+            spot(list.get(0), "This " + name.toLowerCase() + " isn't spinning. Follow the shaft back to find where the rotation stops.");
+        });
+        stressed.values().stream().limit(3).forEach(p -> spot(p, "This part is overstressed: add more power (another motor or water wheel) or slow it down."));
+        if (!cold.isEmpty()) {
+            out.add(cold.size() + " Blaze Burner(s) out of fuel (at " + cold.get(0).toShortString() + ")");
+            cold.forEach(p -> spot(p, "This blaze burner is out of fuel. Say \"supply\" and I'll feed it lava buckets."));
+        }
         return out;
     }
 

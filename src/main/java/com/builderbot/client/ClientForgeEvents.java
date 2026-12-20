@@ -19,7 +19,7 @@ import java.util.Set;
 public final class ClientForgeEvents {
     /** First words that mean a message is already a raw /bot command. */
     private static final Set<String> RAW = Set.of("farm", "autocollect", "autocare", "learn", "forget", "maintain", "machines",
-            "collect", "sort", "build", "copy", "rebuild", "improve", "undo", "ranch", "cropfarm", "tend", "autofarm", "fields", "food", "autofood", "suit", "armory", "gear", "chest", "area", "give", "feed", "equip", "trust", "untrust", "trusted", "move", "fill", "help", "guide", "protect", "unprotect", "protections", "guard", "ask", "autopilot", "get", "mine", "craft", "gather", "come", "tp", "mods", "supply", "stop", "status", "sethome", "home", "check", "name");
+            "collect", "sort", "build", "copy", "rebuild", "improve", "undo", "ranch", "cropfarm", "tend", "autofarm", "fields", "food", "autofood", "suit", "armory", "gear", "chest", "area", "give", "feed", "equip", "trust", "untrust", "trusted", "move", "fill", "help", "guide", "protect", "unprotect", "protections", "guard", "ask", "autopilot", "get", "mine", "craft", "gather", "come", "tp", "mods", "supply", "show", "stop", "status", "sethome", "home", "check", "name");
 
     /** Holding the remote: sneak + scroll changes the height of the area you just made (Ctrl too = move its floor). */
     @SubscribeEvent

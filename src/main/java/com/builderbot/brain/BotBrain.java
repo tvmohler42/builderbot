@@ -31,6 +31,7 @@ import java.util.Deque;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -577,6 +578,36 @@ public class BotBrain {
 
     private void walkTo(BlockPos t) {
         bot.getNavigation().moveTo(t.getX() + 0.5, t.getY(), t.getZ() + 0.5, 1.0);
+    }
+
+    // ------------------------------------------------------------------ problem markers
+
+    private final Map<BlockPos, String> problemSpots = new java.util.LinkedHashMap<>();
+    private long problemsUntil;
+    private int showIdx;
+
+    /** Mark problem blocks for two minutes (red sparks the owner can see) so "show me" can walk there. */
+    public void markProblems(Map<BlockPos, String> spots) {
+        problemSpots.clear();
+        spots.entrySet().stream().limit(16).forEach(e -> problemSpots.put(e.getKey(), e.getValue()));
+        problemsUntil = level().getGameTime() + 2400;
+        showIdx = 0;
+    }
+
+    public Map<BlockPos, String> problemSpots() {
+        if (!problemSpots.isEmpty() && level().getGameTime() > problemsUntil) problemSpots.clear();
+        return problemSpots;
+    }
+
+    /** The next problem to show the player (cycles through them). */
+    @org.jetbrains.annotations.Nullable
+    public Map.Entry<BlockPos, String> nextProblem() {
+        Map<BlockPos, String> s = problemSpots();
+        if (s.isEmpty()) return null;
+        problemsUntil = Math.max(problemsUntil, level().getGameTime() + 1200);
+        Map.Entry<BlockPos, String> e = new java.util.ArrayList<>(s.entrySet()).get(showIdx % s.size());
+        showIdx++;
+        return e;
     }
 
     /** Teleport right next to a player, even in another dimension. */

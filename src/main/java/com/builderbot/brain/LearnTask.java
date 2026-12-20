@@ -97,7 +97,7 @@ public class LearnTask extends Task {
                         + (total > goalMade ? " It also made " + list(made) + "." : "");
                 perMinute = goalPerMin;
             } else {
-                List<String> why = MachineDoctor.diagnose(b.level(), learned);
+                List<String> why = MachineDoctor.diagnose(b.level(), learned, b);
                 watch = "It's supposed to make " + MachineDoctor.goalName(goal) + ", but in 30 seconds it made none"
                         + (total > 0 ? " (it made " + list(made) + " instead)" : "") + ". "
                         + (why.isEmpty() ? "I couldn't see anything broken: maybe it sends the " + MachineDoctor.goalName(goal)
@@ -109,12 +109,13 @@ public class LearnTask extends Task {
             watch = "While I watched, it made " + list(made) + " (about " + perMinute + " items a minute)"
                     + (used.isEmpty() ? "" : " and used " + list(used)) + ". That's what I'll expect from now on.";
         } else {
-            List<String> why = MachineDoctor.diagnose(b.level(), learned);
+            List<String> why = MachineDoctor.diagnose(b.level(), learned, b);
             watch = "In 30 seconds it didn't make anything I could see"
                     + (why.isEmpty() ? " (maybe it sends its output somewhere outside the machine, or it's waiting on input)."
                     : ". Here's what looks wrong: " + String.join("; ", why) + ".");
         }
 
+        if (!b.problemSpots().isEmpty() && (perMinute == 0 || total == 0)) watch += " I marked the problems with red sparks. Say \"show me\" and I'll walk you to each one.";
         learned = learned.withWatch(perMinute, learned.summary() + " " + watch);
         b.bot.getMachines().put(name.toLowerCase(), learned);
         b.say("Got it! '" + name + "': " + learned.summary());

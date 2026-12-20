@@ -218,7 +218,10 @@ The machine's name says what it should make: a schematic called `iron_farm` (or 
 iron nuggets, ingots, raw or crushed iron; `cobble_gen` means cobblestone; `wool_farm` means wool. When it
 learns or maintains the machine it checks that thing is actually coming out, and if not it says why:
 parts missing compared to the schematic, blaze burners out of fuel or without a blaze, parts not spinning,
-overstressed, full output chests, deployers that lost their item, missing water/lava for fans.
+overstressed, full output chests, deployers that lost their item, missing water/lava for fans, levers that need
+flipping, clutches getting redstone power, blaze burners that aren't hot enough, empty deployers (a wool farm
+needs shears). Every problem gets a column of red sparks in the world for two minutes; say "show me" (or
+`/bot show`) and the bot walks to each one, looks at it and tells you what's wrong.
 
 ### Blaze burners and supplies
 

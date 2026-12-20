@@ -208,6 +208,8 @@ public final class VoiceParser {
             if (sm.find() && !Set.of("the", "my", "blaze", "burner", "burners", "machine", "machines", "up", "it").contains(sm.group(1))) return Result.cmd("supply " + sm.group(1));
             return Result.cmd("supply");
         }
+        if (has(t, "show me", "where is the problem", "where's the problem", "wheres the problem", "point it out", "point to", "what's wrong",
+                "whats wrong", "next problem")) return Result.cmd("show");
         if (has(t, "teleport", "tp to me", "tp here", "warp to me", "beam me", "zap to me")) return Result.cmd("tp");
         if (has(t, "come here", "come to me", "come back", "over here", "follow me")) return Result.cmd("come");
         if (has(t, "go home", "go back home", "return home")) return Result.cmd("home");

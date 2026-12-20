@@ -178,6 +178,7 @@ public class BuilderBotEntity extends PathfinderMob {
         super.customServerAiStep();
         if (tickCount % 40 == 0 && getHealth() < getMaxHealth()) heal(1.0F); // slow self-repair
         if (tickCount % 10 == 0) showAreas();
+        if (tickCount % 8 == 0) showProblems();
         if (pendingWakeUp) {
             wakeUpAtHome();
             return;
@@ -231,6 +232,23 @@ public class BuilderBotEntity extends PathfinderMob {
             new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(0.3F, 0.8F, 1.0F), 1.0F);
 
     /** While the owner holds this bot's remote: draw the storage areas (and the one being dragged out). */
+    /** Red spark columns on every problem the bot found, for its owner (and trusted players) to see. */
+    private void showProblems() {
+        if (!(level() instanceof net.minecraft.server.level.ServerLevel sl)) return;
+        java.util.Map<BlockPos, String> spots = botBrain.problemSpots();
+        if (spots.isEmpty()) return;
+        for (net.minecraft.server.level.ServerPlayer p : sl.players()) {
+            if (!canControl(p)) continue;
+            for (BlockPos b : spots.keySet()) {
+                if (p.blockPosition().distSqr(b) > 160 * 160) continue;
+                for (int i = 0; i < 4; i++) {
+                    sl.sendParticles(p, RED, true, b.getX() + 0.5, b.getY() + 0.6 + i * 0.6, b.getZ() + 0.5, 2, 0.15, 0.1, 0.15, 0.0);
+                }
+                sl.sendParticles(p, net.minecraft.core.particles.ParticleTypes.FLAME, true, b.getX() + 0.5, b.getY() + 1.1, b.getZ() + 0.5, 1, 0.2, 0.2, 0.2, 0.0);
+            }
+        }
+    }
+
     private void showAreas() {
         if (owner == null || !(level() instanceof net.minecraft.server.level.ServerLevel sl)) return;
         ServerPlayer p = sl.getServer().getPlayerList().getPlayer(owner);
