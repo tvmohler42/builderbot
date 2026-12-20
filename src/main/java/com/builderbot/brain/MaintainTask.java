@@ -30,6 +30,7 @@ public class MaintainTask extends Task {
     private int watchStart = -1, watchBefore, watchTicks;
     private String production;
     private static final int WATCH_TICKS = 400; // 20 seconds
+    private static final java.util.Map<String, Long> LAST_ADVICE = new java.util.HashMap<>();
 
     public MaintainTask(List<LearnedMachine> machines, boolean quiet, boolean learned) {
         this.machines = machines;
@@ -180,6 +181,16 @@ public class MaintainTask extends Task {
             }
             default -> {
                 report(b, m);
+                if (learned && !needsYou.isEmpty() && com.builderbot.ai.AiBrain.enabled()) {
+                    String key = b.bot.getUUID() + ":" + m.name();
+                    long now = l.getGameTime();
+                    Long last = LAST_ADVICE.get(key);
+                    net.minecraft.server.level.ServerPlayer boss = b.boss();
+                    if (boss != null && (last == null || now - last > 36000)) {
+                        LAST_ADVICE.put(key, now);
+                        com.builderbot.ai.AiBrain.adviseMachine(b.bot, boss, m.name(), new ArrayList<>(needsYou));
+                    }
+                }
                 fixed.clear();
                 needsYou.clear();
                 restockTried.clear();

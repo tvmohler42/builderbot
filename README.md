@@ -28,7 +28,7 @@ A robot helper you can talk to. Create is optional: without it, everything excep
 
 ## Download
 
-**Get the latest jar from the [Releases page](https://github.com/tvmohler42/builderbot/releases)**: `builderbot-1.20.1-6.2.0.jar`, not the "-slim" one. Put it in your `mods` folder (in CurseForge: your profile → ⋮ → Open Folder → mods).
+**Get the latest jar from the [Releases page](https://github.com/tvmohler42/builderbot/releases)**: `builderbot-1.20.1-7.0.0.jar`, not the "-slim" one. Put it in your `mods` folder (in CurseForge: your profile → ⋮ → Open Folder → mods).
 
 In game, you get a **Builder Bot Guide** book when you place your bot. Type `/bot help` any time for a quick list of what to say, or `/bot guide` for a new copy of the book.
 
@@ -41,7 +41,7 @@ gradlew.bat build        (Windows)
 ./gradlew build          (Mac/Linux)
 ```
 
-Install **`build/libs/builderbot-1.20.1-6.2.0.jar`**, the one without "-slim" (that one has no voice).
+Install **`build/libs/builderbot-1.20.1-7.0.0.jar`**, the one without "-slim" (that one has no voice).
 
 **No Java?** Push the folder to GitHub. The included workflow builds it on the **Actions** tab.
 
@@ -93,6 +93,8 @@ On a call, say its name first ("Sparky, sort my chests"). After that it listens 
 | "fill this chest" (look at it), "fill the ores area", "restock the vault" | Fills chests with more of what's already in them |
 | "listen to Steve too", "stop listening to Steve" | Shares control of the bot |
 | "protect my base", "protect 40 blocks", "guard my base", "stop guarding" | Security for your area |
+| "autopilot on" | Looks after everything by itself |
+| Anything else ("why isn't iron working?", "what should I build next?") | The AI brain answers and acts (needs an API key) |
 | "come here", "go home", "set home", "status", "stop" | What it sounds like |
 
 ## Commands
@@ -170,6 +172,40 @@ Commands go to your linked bot (via the remote), or the nearest bot you're allow
 
 - **Deliveries:** add a name and it goes to that player: "get Steve 10 diamonds", "give Alex some food", "suit up Steve", "bring my bow to Alex". You both get a message when it's delivered.
 - **Sharing control:** "listen to Steve too" (`/bot trust Steve`) lets Steve give it orders, link his own remote, call it and ask for things. Only you can add or remove people.
+
+## AI brain (optional, recommended)
+
+Give the bot a real AI brain (Claude) and it can understand anything you say, hold a conversation, and reason through problems:
+- "Why isn't my iron machine working?" It inspects the machine block by block (speeds, stress, facing, full or empty chests, missing parts), finds the cause, fixes what it can, and tells you exactly what to do.
+- "Build me a wheat farm by the house, then sort my chests." It plans the steps and runs its own commands.
+- Follow-up questions work, because it remembers the conversation.
+- When maintenance finds a problem it can't fix, the AI investigates and explains it (at most once every 30 minutes per machine).
+
+**Setup:**
+1. Make an API key at **https://console.anthropic.com** (pay-as-you-go; a question usually costs a fraction of a cent).
+2. Open `config/builderbot-common.toml`. On a server, open the **server's** copy.
+3. Under `[ai]`, set `aiApiKey = "your-key"`, then restart.
+4. Optional: `aiModel` can be `claude-sonnet-5-5` (default, smart), `claude-haiku-5-5` (cheaper) or `claude-opus-5-5` (smartest).
+
+**How it gets used:**
+- Anything the built-in rules don't understand goes to the AI. That includes the phone's text box, "Sparky, ..." in chat, `/bot ask <anything>`, and voice (when you say its name).
+- Simple commands like "sort my chests" still run instantly and free, without the AI.
+
+**Keep the key secret.** Anyone who has it can spend money on your Anthropic account, so don't share your config folder. What you say to the bot, plus what it can see of your machines and storage, is sent to Anthropic to answer you.
+
+## Autopilot
+
+"Autopilot on" (`/bot autopilot on`) has the bot look after everything on its own:
+- checks your machines every 10 minutes
+- tends your farms every 15 minutes
+- empties farm collectors every 20 minutes
+- brings you food when you're hungry
+- guards your protected areas
+- puts loose items away and heads home when idle
+
+`/bot autopilot off` stops it.
+
+The bot also opens doors and gates and steps up blocks without jumping.
 
 ## Security: protect your base
 

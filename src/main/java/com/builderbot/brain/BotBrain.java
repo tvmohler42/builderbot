@@ -54,6 +54,8 @@ public class BotBrain {
     /** Containers it must not take from right now (e.g. the chests it's filling). */
     public final java.util.Set<BlockPos> handsOff = new java.util.HashSet<>();
 
+    /** While set, everything the bot says is also collected here (so the AI can read replies to its commands). */
+    public java.util.List<String> capture;
     private String lastMsg = "";
     private int lastMsgTick;
 
@@ -268,6 +270,25 @@ public class BotBrain {
             start(new TendTask(), ownerId);
             return;
         }
+        if (bot.isAutopilot()) {
+            // put loose items away (keeps tools, weapons, torches and food handy)
+            java.util.Map<net.minecraft.world.item.Item, Integer> loose = new java.util.LinkedHashMap<>();
+            for (int i = 0; i < inv().getContainerSize(); i++) {
+                ItemStack s = inv().getItem(i);
+                if (s.isEmpty() || s.isDamageableItem() || s.is(net.minecraft.world.item.Items.TORCH) || s.isEdible()) continue;
+                loose.merge(s.getItem(), s.getCount(), Integer::sum);
+            }
+            int looseStacks = (int) java.util.stream.IntStream.range(0, inv().getContainerSize())
+                    .filter(i -> !inv().getItem(i).isEmpty() && !inv().getItem(i).isDamageableItem()).count();
+            if (looseStacks >= 6 && !Storage.containers(this).isEmpty()) {
+                start(new DepositTask(loose), ownerId);
+                return;
+            }
+            if (level().dimension() == bot.getHomeDim() && bot.blockPosition().distSqr(bot.getHome()) > 48 * 48) {
+                start(new GoToTask(bot.getHome()), ownerId);
+                return;
+            }
+        }
         int collect = bot.getAutoCollectMinutes();
         if (collect > 0 && !bot.getFarms().isEmpty() && now - bot.lastAutoCollect >= collect * 1200L) {
             bot.lastAutoCollect = now;
@@ -325,7 +346,14 @@ public class BotBrain {
         return boss == null ? null : level().getServer().getPlayerList().getPlayer(boss);
     }
 
+    /** Say something even if it was just said (AI replies). */
+    public void sayAlways(String msg) {
+        lastMsg = "";
+        say(msg);
+    }
+
     public void say(String msg) {
+        if (capture != null) capture.add(msg);
         if (msg.equals(lastMsg) && bot.tickCount - lastMsgTick < 200) return;
         lastMsg = msg;
         lastMsgTick = bot.tickCount;

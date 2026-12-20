@@ -68,6 +68,7 @@ public class BuilderBotEntity extends PathfinderMob {
     private final List<BlockPos> chests = new ArrayList<>(); // the only storage it may use
     private final Map<UUID, String> trusted = new LinkedHashMap<>(); // other players it also listens to
     private boolean guarding; // patrol protected areas: push out intruders, fight monsters
+    private boolean autopilot; // look after everything on its own
     private final List<com.builderbot.brain.Storage.Zone> zones = new ArrayList<>(); // storage areas drawn with the remote
     private int autoFarmMinutes;
     public long lastAutoFarm;
@@ -78,12 +79,17 @@ public class BuilderBotEntity extends PathfinderMob {
         super(type, level);
         setPersistenceRequired();
         setDropChance(EquipmentSlot.MAINHAND, 0.0F); // the held item is only a display copy
+        setMaxUpStep(1.0F); // walks up blocks without having to jump
+        if (getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation nav) {
+            nav.setCanOpenDoors(true);
+            nav.setCanPassDoors(true);
+        }
     }
 
     public static AttributeSupplier.Builder createAttributes() {
         return Mob.createMobAttributes()
                 .add(Attributes.MAX_HEALTH, 40.0D)
-                .add(Attributes.MOVEMENT_SPEED, 0.3D)
+                .add(Attributes.MOVEMENT_SPEED, 0.34D)
                 .add(Attributes.FOLLOW_RANGE, 64.0D)
                 .add(Attributes.ATTACK_DAMAGE, 3.0D)
                 .add(Attributes.ARMOR, 10.0D)
@@ -93,6 +99,7 @@ public class BuilderBotEntity extends PathfinderMob {
     @Override
     protected void registerGoals() {
         goalSelector.addGoal(0, new FloatGoal(this));
+        goalSelector.addGoal(1, new net.minecraft.world.entity.ai.goal.OpenDoorGoal(this, true));
         goalSelector.addGoal(8, new LookAtPlayerGoal(this, Player.class, 8.0F));
         goalSelector.addGoal(9, new RandomLookAroundGoal(this));
     }
@@ -119,6 +126,8 @@ public class BuilderBotEntity extends PathfinderMob {
 
     public Map<UUID, String> getTrusted() { return trusted; }
     public boolean isGuarding() { return guarding; }
+    public boolean isAutopilot() { return autopilot; }
+    public void setAutopilot(boolean on) { autopilot = on; }
     public void setGuarding(boolean on) { guarding = on; }
 
     /** The owner, players the owner trusts, and server ops can give orders. A bot with no owner yet belongs to whoever uses it first. */
@@ -387,6 +396,7 @@ public class BuilderBotEntity extends PathfinderMob {
         trusted.forEach((id, name) -> { CompoundTag e = new CompoundTag(); e.putUUID("U", id); e.putString("N", name); tl.add(e); });
         tag.put("Trusted", tl);
         tag.putBoolean("Guarding", guarding);
+        tag.putBoolean("Autopilot", autopilot);
         ListTag zt = new ListTag();
         for (com.builderbot.brain.Storage.Zone z : zones) {
             CompoundTag e = new CompoundTag();
@@ -450,6 +460,7 @@ public class BuilderBotEntity extends PathfinderMob {
         ListTag tl = tag.getList("Trusted", Tag.TAG_COMPOUND);
         for (int i = 0; i < tl.size(); i++) trusted.put(tl.getCompound(i).getUUID("U"), tl.getCompound(i).getString("N"));
         guarding = tag.getBoolean("Guarding");
+        autopilot = tag.getBoolean("Autopilot");
         zones.clear();
         ListTag zt = tag.getList("Areas", Tag.TAG_COMPOUND);
         for (int i = 0; i < zt.size(); i++) {

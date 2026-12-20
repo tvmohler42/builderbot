@@ -99,8 +99,17 @@ public class RemoteScreen extends Screen {
         VoiceParser.Result r = VoiceParser.parse(text);
         if (r.hangUp()) VoiceCall.stop();
         else if (r.command() != null) send(r.command());
-        else send(text); // maybe it's already a /bot command, like "farm add iron"
+        else send(looksLikeCommand(text) ? text : "ask " + text); // a raw /bot command, or a question for the AI brain
         sayBox.setValue("");
+    }
+
+    private static boolean looksLikeCommand(String text) {
+        String first = text.trim().split(" ")[0].toLowerCase();
+        return java.util.Set.of("farm", "autocollect", "autocare", "autofarm", "autopilot", "learn", "forget", "maintain", "machines",
+                "collect", "sort", "build", "get", "mine", "craft", "come", "stop", "status", "sethome", "home", "check", "name",
+                "copy", "rebuild", "improve", "undo", "ranch", "cropfarm", "tend", "fields", "food", "autofood", "suit", "armory",
+                "gear", "chest", "area", "give", "feed", "equip", "trust", "untrust", "trusted", "move", "fill", "help", "guide",
+                "protect", "unprotect", "protections", "guard", "schematics").contains(first);
     }
 
     private void toggleCall() {

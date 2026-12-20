@@ -18,6 +18,8 @@ public final class BotConfig {
     public static final ForgeConfigSpec.DoubleValue EXPEDITION_DIG_SPEED;
     public static final ForgeConfigSpec.BooleanValue KEEP_CHUNKS_LOADED;
     public static final ForgeConfigSpec.IntValue STORAGE_RADIUS;
+    public static final ForgeConfigSpec.ConfigValue<String> AI_KEY;
+    public static final ForgeConfigSpec.ConfigValue<String> AI_MODEL;
 
     static {
         ForgeConfigSpec.Builder b = new ForgeConfigSpec.Builder();
@@ -46,6 +48,13 @@ public final class BotConfig {
                 .define("keepChunksLoaded", true);
         STORAGE_RADIUS = b.comment("Default radius for \"/bot chest area\" when no radius is given is 6; this setting is kept for old configs and is unused.")
                 .defineInRange("storageRadius", 12, 3, 48);
+        b.pop();
+        b.push("ai");
+        AI_KEY = b.comment("Anthropic API key (from console.anthropic.com) to give the bot an AI brain. Leave empty to turn it off.",
+                        "On a server, put it in the SERVER's config. Keep it secret: anyone with it can use your Anthropic account.")
+                .define("aiApiKey", "");
+        AI_MODEL = b.comment("Which Claude model to use: claude-sonnet-5-5 (smart, recommended), claude-haiku-5-5 (cheaper, faster), claude-opus-5-5 (smartest, priciest).")
+                .define("aiModel", "claude-sonnet-5-5");
         b.pop();
         SPEC = b.build();
     }

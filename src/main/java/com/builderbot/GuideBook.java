@@ -22,6 +22,7 @@ public final class GuideBook {
             "§lBuilding§r\n\nPlace a Create schematic, then right-click the bot with it.\n\nOr: §o\"build house\"§r\n(from your schematics folder)\n\n§o\"come here\"\n\"go home\"\n\"status\"\n\"stop\"§r",
             "§lSharing§r\n\nOnly you can boss it.\n\n§o\"listen to Steve too\"§r lets a friend use it.\n§o\"stop listening to Steve\"§r\n\nIt never touches other players' chests.",
             "§lVoice calls§r\n\nOne-time setup: download §lvosk-model-small-en-us§r from alphacephei.com/vosk/models\n\nUnzip into\n§oconfig/builderbot/§r\nrename it §ovosk-model§r",
+            "§lAI brain§r\n\nPut an Anthropic API key in\n§oconfig/builderbot-common.toml§r\n(aiApiKey) and it understands anything:\n§o\"why isn't iron working?\"§r\n\n§lAutopilot§r\n§o\"autopilot on\"§r and it looks after everything.",
             "§lIf it gets hurt§r\n\nIt leaves a §lBot Grave§r with its stuff, wakes up at home and goes back for it.\n\nYou can right-click the grave too.\n\n§lMore help§r\n§o/bot help§r\nlists everything.",
     };
 
@@ -46,6 +47,8 @@ public final class GuideBook {
             "• Farms: \"make a cow farm\", \"make a wheat farm\", \"tend the farms\", /bot farm add <name> then \"collect my <name> farm\"",
             "• Machines: \"learn this machine as alloy\", \"maintain\", \"rebuild/copy/improve/undo alloy\", \"check my machines\"",
             "• Building: right-click me with a placed Create schematic, or \"build house\"",
+            "• Ask anything (AI brain, needs an API key in the config): \"why isn't my iron machine working?\"",
+            "• \"autopilot on\": machines, farms, food, guarding and tidying on its own",
             "• Basics: \"come here\", \"go home\", \"set home\", \"status\", \"stop\", \"your name is Sparky\", \"listen to Steve too\"",
             "Lost the guide book? /bot guide",
     };

@@ -26,6 +26,7 @@ public final class VoiceCall {
     private static volatile UUID target;
     private static volatile String lastHeard = "";
     private static volatile long lastHeardAt;
+    private static long lastAddressed;
     private static Model model;
 
     public static boolean isActive() { return active; }
@@ -93,20 +94,36 @@ public final class VoiceCall {
         lastHeard = text;
         lastHeardAt = System.currentTimeMillis();
         Minecraft.getInstance().execute(() -> {
-            VoiceParser.Result r = VoiceParser.parse(text);
+            ClientBots.Linked lk = ClientBots.linked();
+            String named = lk != null && lk.named() ? lk.name() : null;
+            UUID to = target != null ? target : (lk == null ? null : lk.id());
+            VoiceParser.Result r = named == null ? VoiceParser.parse(text) : VoiceParser.parse(text, named);
+            long now = System.currentTimeMillis();
             if (r.hangUp()) {
                 speak("Bye!");
                 stop();
                 return;
             }
+            // with a name, it only listens when you say it (and for 15 seconds after)
+            if (named != null) {
+                if (r.addressed()) lastAddressed = now;
+                else if (now - lastAddressed > 15000) return;
+            }
             if (r.command() != null) {
                 RemoteScreen.log("You: \"" + text + "\" -> " + r.command());
-                ClientAccess.send(r.command(), target);
+                ClientAccess.send(r.command(), to);
+            } else if (named != null) {
+                if (r.addressed() && text.trim().split("\\s+").length <= 2) { // just its name
+                    speak("Yes?");
+                    return;
+                }
+                RemoteScreen.log("You: \"" + text + "\"");
+                ClientAccess.send("ask " + text, to); // the AI brain answers anything else
             } else if (r.error() != null) {
                 RemoteScreen.log("You: \"" + text + "\" (" + r.error() + ")");
                 speak(r.error());
             }
-            // anything else is just talk, so it's ignored
+            // with no name set, other talk is ignored (so normal chatter isn't sent anywhere)
         });
     }
 

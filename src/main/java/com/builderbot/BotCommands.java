@@ -105,6 +105,9 @@ public final class BotCommands {
                 .then(Commands.literal("schematics").executes(BotCommands::listSchematics)));
         ctxRef = ctx;
         registerHomeAndMachines(d);
+        // anything else after /bot goes to the AI brain (or a friendly "didn't understand")
+        d.register(Commands.literal("bot").then(Commands.argument("anything", StringArgumentType.greedyString())
+                .executes(c -> withBot(c, (bot, p) -> com.builderbot.ai.AiBrain.ask(bot, p, StringArgumentType.getString(c, "anything"))))));
     }
 
     /** Set by the phone's network packet so commands go to the linked bot, wherever it is. */
@@ -159,6 +162,28 @@ public final class BotCommands {
                     bot.botBrain().say("Home set here." + (bot.getChests().isEmpty()
                             ? " I won't touch any chests until you approve them: look at one and say \"use this chest\", or \"use the chests around me\"." : ""));
                 })))
+                .then(Commands.literal("ask").then(Commands.argument("text", StringArgumentType.greedyString())
+                        .executes(c -> withBot(c, (bot, p) -> com.builderbot.ai.AiBrain.ask(bot, p, StringArgumentType.getString(c, "text"))))))
+                .then(Commands.literal("autopilot")
+                        .then(Commands.literal("on").executes(c -> withBot(c, (bot, p) -> {
+                            bot.setAutopilot(true);
+                            List<String> on = new java.util.ArrayList<>();
+                            if (!bot.getMachines().isEmpty()) { bot.setAutoCareMinutes(10); on.add("check machines every 10 min"); }
+                            if (!bot.getRanches().isEmpty() || !bot.getCropFarms().isEmpty()) { bot.setAutoFarmMinutes(15); on.add("tend farms every 15 min"); }
+                            if (!bot.getFarms().isEmpty()) { bot.setAutoCollectMinutes(20); on.add("empty farm collectors every 20 min"); }
+                            bot.setAutoFood(true); on.add("bring food when you're hungry");
+                            UUID o = bot.getOwner() != null ? bot.getOwner() : p.getUUID();
+                            if (Protection.get(p.serverLevel()).areas().stream().anyMatch(a -> a.owner().equals(o))) { bot.setGuarding(true); on.add("guard your protected areas"); }
+                            on.add("put loose items away and head home when idle");
+                            bot.botBrain().say("Autopilot on! I'll " + String.join(", ", on) + ".");
+                        })))
+                        .then(Commands.literal("off").executes(c -> withBot(c, (bot, p) -> {
+                            bot.setAutopilot(false);
+                            bot.setAutoCareMinutes(0);
+                            bot.setAutoFarmMinutes(0);
+                            bot.setAutoCollectMinutes(0);
+                            bot.botBrain().say("Autopilot off. I'll only do what you ask (I'll still bring food if you're hungry, and guarding stays as it was).");
+                        }))))
                 .then(Commands.literal("help").executes(c -> {
                     for (String line : GuideBook.HELP) c.getSource().sendSuccess(() -> BotBrain.tagged("Help", line), false);
                     return 1;

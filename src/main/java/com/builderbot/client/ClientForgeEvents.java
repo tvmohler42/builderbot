@@ -19,7 +19,7 @@ import java.util.Set;
 public final class ClientForgeEvents {
     /** First words that mean a message is already a raw /bot command. */
     private static final Set<String> RAW = Set.of("farm", "autocollect", "autocare", "learn", "forget", "maintain", "machines",
-            "collect", "sort", "build", "copy", "rebuild", "improve", "undo", "ranch", "cropfarm", "tend", "autofarm", "fields", "food", "autofood", "suit", "armory", "gear", "chest", "area", "give", "feed", "equip", "trust", "untrust", "trusted", "move", "fill", "help", "guide", "protect", "unprotect", "protections", "guard", "get", "mine", "craft", "gather", "come", "stop", "status", "sethome", "home", "check", "name");
+            "collect", "sort", "build", "copy", "rebuild", "improve", "undo", "ranch", "cropfarm", "tend", "autofarm", "fields", "food", "autofood", "suit", "armory", "gear", "chest", "area", "give", "feed", "equip", "trust", "untrust", "trusted", "move", "fill", "help", "guide", "protect", "unprotect", "protections", "guard", "ask", "autopilot", "get", "mine", "craft", "gather", "come", "stop", "status", "sethome", "home", "check", "name");
 
     /** Bot messages go on the phone's screen, and are read out loud during a call. */
     @SubscribeEvent
@@ -58,8 +58,7 @@ public final class ClientForgeEvents {
         if (r.hangUp()) VoiceCall.stop();
         else if (r.command() != null) ClientAccess.send(r.command(), bot.id());
         else if (RAW.contains(rest.split(" ")[0].toLowerCase())) ClientAccess.send(rest, bot.id());
-        else mc.player.displayClientMessage(Component.literal("[" + bot.name() + "] "
-                + (r.error() != null ? r.error() : "Sorry, I didn't understand that.")), false);
+        else ClientAccess.send("ask " + rest, bot.id()); // the AI brain (or a friendly "didn't understand") takes it from here
     }
 
     @SubscribeEvent

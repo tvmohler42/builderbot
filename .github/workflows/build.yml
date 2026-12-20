@@ -48,5 +48,5 @@ jobs:
           tag_name: build-${{ github.run_number }}
           name: Builder Bot (build ${{ github.run_number }})
           body: |
-            Download **builderbot-1.20.1-6.2.0.jar** (not the "-slim" one) and put it in your mods folder.
+            Download **builderbot-1.20.1-7.0.0.jar** (not the "-slim" one) and put it in your mods folder.
           files: build/libs/*.jar
