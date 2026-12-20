@@ -95,38 +95,77 @@ public class BotBrain {
         stack.push(root);
     }
 
-    // what it was doing when you interrupted it ("stop", "come here", another job), so "continue" can pick it up again
-    private final java.util.ArrayDeque<Task> paused = new java.util.ArrayDeque<>();
-    private BlockPos pausedExMin, pausedExMax;
-    private UUID pausedBoss;
+    // jobs that got interrupted ("stop", "come here", another job), newest first, so "continue" can pick one up again
+    private record PausedJob(java.util.ArrayDeque<Task> stack, BlockPos exMin, BlockPos exMax, UUID boss) {
+        Task root() { return stack.peekLast(); }
+        String describe() { return root().describe(); }
+        /** Builds, machine work, mining trips, sorting...: the jobs worth coming back to (not errands like fetching food). */
+        boolean big() {
+            Task r = root();
+            return !(r instanceof GoToTask || r instanceof FetchTask || r instanceof ShowProblemTask || r instanceof PrepTask
+                    || r instanceof SuitTask || r instanceof GearTask);
+        }
+    }
+    private final java.util.List<PausedJob> paused = new java.util.ArrayList<>();
 
     public boolean hasPausedJob() { return !paused.isEmpty(); }
-    public String pausedJob() { return paused.isEmpty() ? "" : paused.peekLast().describe(); }
 
-    /** Pick up the job that was interrupted. */
-    public boolean resume(@Nullable UUID bossId) {
-        if (paused.isEmpty()) return false;
-        java.util.ArrayDeque<Task> job = new java.util.ArrayDeque<>(paused);
-        BlockPos mn = pausedExMin, mx = pausedExMax;
-        UUID who = bossId != null ? bossId : pausedBoss;
-        paused.clear();
-        stop();
-        paused.clear(); // stop() had nothing to save, but be sure
-        stack.addAll(job);
-        excludeMin = mn;
-        excludeMax = mx;
-        boss = who;
+    /** What a plain "continue" would pick up. */
+    public String pausedJob() {
+        PausedJob j = pick(null);
+        return j == null ? "" : j.describe();
+    }
+
+    public java.util.List<String> pausedJobs() {
+        return paused.stream().map(PausedJob::describe).toList();
+    }
+
+    /** "continue" alone: the newest big job (else the newest). "continue iron farm": the one whose name matches best. */
+    @Nullable
+    private PausedJob pick(@Nullable String query) {
+        if (paused.isEmpty()) return null;
+        if (query == null || query.isBlank()) {
+            for (PausedJob j : paused) if (j.big()) return j;
+            return paused.get(0);
+        }
+        java.util.Set<String> skip = java.util.Set.of("the", "my", "a", "an", "with", "on", "to", "building", "build", "making", "make", "job", "that", "it");
+        PausedJob best = null;
+        int bestScore = 0;
+        for (PausedJob j : paused) {
+            String d = j.describe().toLowerCase().replace('_', ' ').replace(".nbt", "");
+            int score = 0;
+            for (String w : query.toLowerCase().split("[^a-z0-9]+")) {
+                if (w.length() < 2 || skip.contains(w)) continue;
+                String sw = w.endsWith("s") && w.length() > 3 ? w.substring(0, w.length() - 1) : w;
+                if (d.contains(sw)) score += 2;
+            }
+            if (query.toLowerCase().contains("build") && j.root() instanceof BuildTask) score++;
+            if (score > bestScore) { bestScore = score; best = j; }
+        }
+        return best;
+    }
+
+    /** Pick up an interrupted job (null = the newest big one). Returns its description, or null if none matched. */
+    @Nullable
+    public String resume(@Nullable UUID bossId, @Nullable String query) {
+        PausedJob j = pick(query);
+        if (j == null) return null;
+        paused.remove(j);
+        stop(); // anything running now gets paused in its place
+        stack.addAll(j.stack());
+        excludeMin = j.exMin();
+        excludeMax = j.exMax();
+        boss = bossId != null ? bossId : j.boss();
         scan = null;
-        return true;
+        return j.describe();
     }
 
     public void stop() {
-        if (!stack.isEmpty()) { // remember it
-            paused.clear();
-            paused.addAll(stack);
-            pausedExMin = excludeMin;
-            pausedExMax = excludeMax;
-            pausedBoss = boss;
+        if (!stack.isEmpty() && !(stack.peekLast() instanceof GoToTask)) { // remember it
+            Task root = stack.peekLast();
+            paused.removeIf(j -> j.root() == root);
+            paused.add(0, new PausedJob(new java.util.ArrayDeque<>(stack), excludeMin, excludeMax, boss));
+            while (paused.size() > 6) paused.remove(paused.size() - 1);
         }
         while (!stack.isEmpty()) stack.pop().onRemoved(this);
         bot.getNavigation().stop();

@@ -107,10 +107,14 @@ public final class BotCommands {
                             + mods.stream().map(m -> m.getDisplayName()).filter(n -> !n.equals("Minecraft") && !n.equals("Forge")).limit(12)
                             .collect(java.util.stream.Collectors.joining(", ")) + "...");
                 })))
-                .then(Commands.literal("continue").executes(c -> withBot(c, (bot, p) -> {
-                    String job = bot.botBrain().pausedJob();
-                    if (bot.botBrain().resume(p.getUUID())) bot.botBrain().say("Back to it: " + job + ".");
-                    else bot.botBrain().say("There's nothing to get back to. What should I do?");
+                .then(Commands.literal("continue")
+                        .executes(c -> withBot(c, (bot, p) -> resumeJob(bot, p, null)))
+                        .then(Commands.argument("what", StringArgumentType.greedyString())
+                                .executes(c -> withBot(c, (bot, p) -> resumeJob(bot, p, StringArgumentType.getString(c, "what"))))))
+                .then(Commands.literal("jobs").executes(c -> withBot(c, (bot, p) -> {
+                    var jobs = bot.botBrain().pausedJobs();
+                    bot.botBrain().say(jobs.isEmpty() ? "No unfinished jobs." : "Unfinished jobs (newest first): " + String.join("; ", jobs)
+                            + ". Say \"continue\" and the job's name.");
                 })))
                 .then(Commands.literal("store")
                         .executes(c -> withBot(c, (bot, p) -> store(bot, p, null, -1)))
@@ -861,6 +865,14 @@ public final class BotCommands {
         int total = put.values().stream().mapToInt(Integer::intValue).sum();
         brain.start(new com.builderbot.brain.DepositTask(put), p);
         brain.say("Putting " + (item != null ? total + " " + BotBrain.name(item) : total + " items") + " in your chests. I'll grab them back whenever I need them.");
+    }
+
+    private static void resumeJob(BuilderBotEntity bot, ServerPlayer p, @org.jetbrains.annotations.Nullable String what) {
+        String job = bot.botBrain().resume(p.getUUID(), what);
+        if (job != null) { bot.botBrain().say("Back to it: " + job + "."); return; }
+        var jobs = bot.botBrain().pausedJobs();
+        bot.botBrain().say(jobs.isEmpty() ? "There's nothing to get back to. What should I do?"
+                : "I'm not sure which one you mean. Unfinished: " + String.join("; ", jobs) + ".");
     }
 
     private static void supply(BuilderBotEntity bot, ServerPlayer p, @org.jetbrains.annotations.Nullable String name) {

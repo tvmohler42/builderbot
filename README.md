@@ -256,8 +256,10 @@ loaded) and the nearest place to dig it up. Fetching, gathering and building tel
 
 ### Stop, then continue
 
-Interrupt it any time ("stop", "come here", "teleport to me", or another job) and it remembers what it was doing.
-Say "continue" / "keep going" / "back to work" (`/bot continue`) and it picks the job back up where it left off.
+Interrupt it any time ("stop", "come here", "bring me food", another job) and it remembers what it was doing; it keeps
+up to 6 unfinished jobs. "Continue" (`/bot continue`) goes back to the newest *big* job (a build, machine copy, mining
+trip, maintenance, sorting), not an errand like fetching food. "Continue the iron farm" (`/bot continue iron farm`)
+picks a specific one; `/bot jobs` lists them.
 
 ### Giant inventory
 

@@ -202,8 +202,14 @@ public final class VoiceParser {
             return Result.cmd("help");
         }
         if (has(t, "stop", "cancel", "never mind", "nevermind", "quit it")) return Result.cmd("stop");
+        Matcher cont = Pattern.compile("\\b(?:continue|resume|finish|get back to|go back to|carry on)(?: with| on| working on| building| making)?(?: the| my| that)? ([a-z0-9 ]+)").matcher(t.trim());
+        if (cont.find()) {
+            String what = cont.group(1).replaceAll("\\b(please|now|for me|going|it)\\b", "").trim();
+            if (!what.isEmpty() && !Set.of("work", "building", "where you left off").contains(what)) return Result.cmd("continue " + what);
+        }
         if (has(t, "continue", "keep going", "resume", "carry on", "get back to work", "back to work", "go back to building",
                 "keep building", "finish building", "finish the build", "pick up where", "where you left off")) return Result.cmd("continue");
+        if (has(t, "unfinished jobs", "what were you doing", "your jobs")) return Result.cmd("jobs");
         if (has(t, "put everything away", "empty your inventory", "dump everything", "store everything", "put it all away")) return Result.cmd("store all");
         Matcher pa = Pattern.compile("\\b(?:put|store|stash|dump)(?: (?:the|your|my|all|all the|all your))? ([a-z ]+?) (?:away|in a chest|in the chests?|in storage)\\b").matcher(t);
         if (pa.find()) {
