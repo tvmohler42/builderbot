@@ -19,6 +19,7 @@ public final class BotConfig {
     public static final ForgeConfigSpec.BooleanValue KEEP_CHUNKS_LOADED;
     public static final ForgeConfigSpec.IntValue STORAGE_RADIUS;
     public static final ForgeConfigSpec.IntValue BASE_SAFE_RADIUS;
+    public static final ForgeConfigSpec.IntValue TELEPORT_DISTANCE;
     public static final ForgeConfigSpec.ConfigValue<String> AI_KEY;
     public static final ForgeConfigSpec.ConfigValue<String> AI_MODEL;
     public static final ForgeConfigSpec.ConfigValue<String> AI_PROVIDER;
@@ -50,6 +51,8 @@ public final class BotConfig {
         BASE_SAFE_RADIUS = b.comment("The bot never digs for stone, dirt or ores this close to its home (set with /bot sethome),",
                         "and always walks at least this far from your base before starting a mining trip.")
                 .defineInRange("baseSafeRadius", 32, 8, 256);
+        TELEPORT_DISTANCE = b.comment("With allowTeleport on, anything farther than this many blocks: the bot teleports right to it instead of walking.")
+                .defineInRange("teleportDistance", 24, 4, 1000);
         KEEP_CHUNKS_LOADED = b.comment("Keep the chunks around the bot loaded while it works, so it keeps going when you're far away or in another dimension.")
                 .define("keepChunksLoaded", true);
         STORAGE_RADIUS = b.comment("Default radius for \"/bot chest area\" when no radius is given is 6; this setting is kept for old configs and is unused.")

@@ -16,6 +16,7 @@ public class GatherTask extends Task {
     private int needTicks = -1;
     private boolean rescanned;
     private boolean waitingForTool;
+    private final java.util.Set<BlockPos> farTried = new java.util.HashSet<>();
 
     public GatherTask(Item item, int target) {
         this.item = item;
@@ -39,6 +40,14 @@ public class GatherTask extends Task {
                     && !b.safeToDig(current, b.level().getBlockState(current)); tries++) {
                 b.scan().removeSource(current); // part of a base: leave it alone
                 current = b.scan().nextSource(item, b.bot.blockPosition());
+            }
+            if (current == null && rescanned) { // nothing close: anywhere in the loaded world (it teleports there)
+                for (BlockPos p : b.scan().farSources(item, b.bot.blockPosition(), 8)) {
+                    if (farTried.contains(p)) continue;
+                    BlockState fs = b.level().getBlockState(p);
+                    if (WorldScan.drops(b.level(), fs, p).contains(item) && b.safeToDig(p, fs)) { current = p; break; }
+                    farTried.add(p);
+                }
             }
             if (current == null) {
                 if (!rescanned) {
@@ -74,6 +83,7 @@ public class GatherTask extends Task {
         int a = b.approach(current, 4.5);
         if (a == BotBrain.MOVING) return Status.RUNNING;
         if (a == BotBrain.FAILED) {
+            farTried.add(current);
             b.scan().removeSource(current);
             clearCurrent(b);
             return Status.RUNNING;

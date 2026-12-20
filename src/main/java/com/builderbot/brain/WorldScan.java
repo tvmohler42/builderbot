@@ -164,6 +164,75 @@ public class WorldScan {
         return l != null && !l.isEmpty();
     }
 
+    // ---------------------------------------------------------------- far search (whole loaded area)
+
+    private static final Map<Item, Set<net.minecraft.world.level.block.Block>> BLOCKS_FOR = new HashMap<>();
+    private final Map<Item, List<BlockPos>> far = new HashMap<>();
+
+    /** Natural blocks that drop this item (stone, ores, logs, sand...). */
+    private Set<net.minecraft.world.level.block.Block> blocksFor(Item item) {
+        return BLOCKS_FOR.computeIfAbsent(item, it -> {
+            Set<net.minecraft.world.level.block.Block> s = new HashSet<>();
+            for (net.minecraft.world.level.block.Block bl : net.minecraftforge.registries.ForgeRegistries.BLOCKS) {
+                BlockState st = bl.defaultBlockState();
+                if (!isNaturalTerrain(st) && !st.is(BlockTags.LOGS)) continue;
+                try {
+                    if (drops(level, st, BlockPos.ZERO).contains(it)) s.add(bl);
+                } catch (Exception ignored) {
+                }
+            }
+            return s;
+        });
+    }
+
+    /**
+     * Where this item can be dug up anywhere in the loaded world around {@code from} (up to
+     * {@code chunks} chunks away), nearest first. Fast: whole chunk sections without it are skipped.
+     */
+    public List<BlockPos> farSources(Item item, BlockPos from, int chunks) {
+        List<BlockPos> cached = far.get(item);
+        if (cached != null) return cached;
+        Set<net.minecraft.world.level.block.Block> want = blocksFor(item);
+        List<BlockPos> out = new ArrayList<>();
+        if (!want.isEmpty()) {
+            int cx0 = from.getX() >> 4, cz0 = from.getZ() >> 4;
+            // nearest chunks first (ring by ring), and stop once there's plenty to choose from
+            outer:
+            for (int ring = 0; ring <= chunks; ring++) {
+              for (int cx = cx0 - ring; cx <= cx0 + ring; cx++) {
+                for (int cz = cz0 - ring; cz <= cz0 + ring; cz++) {
+                    if (Math.max(Math.abs(cx - cx0), Math.abs(cz - cz0)) != ring) continue;
+                    if (out.size() >= 64) break outer;
+                    if (!level.hasChunk(cx, cz)) continue;
+                    net.minecraft.world.level.chunk.LevelChunk ch = level.getChunk(cx, cz);
+                    net.minecraft.world.level.chunk.LevelChunkSection[] secs = ch.getSections();
+                    for (int si = 0; si < secs.length; si++) {
+                        if (out.size() >= 64) break outer;
+                        net.minecraft.world.level.chunk.LevelChunkSection sec = secs[si];
+                        if (sec == null || sec.hasOnlyAir() || !sec.maybeHas(st -> want.contains(st.getBlock()))) continue;
+                        int baseY = level.getSectionYFromSectionIndex(si) << 4;
+                        for (int x = 0; x < 16; x++) for (int y = 0; y < 16; y++) for (int z = 0; z < 16; z++) {
+                            BlockState st = sec.getBlockState(x, y, z);
+                            if (!want.contains(st.getBlock())) continue;
+                            BlockPos p = new BlockPos((cx << 4) + x, baseY + y, (cz << 4) + z);
+                            if (st.is(BlockTags.LOGS) && !partOfTree(p)) continue;
+                            if (exposed(p)) out.add(p);
+                        }
+                    }
+                }
+              }
+            }
+        }
+        out.sort(java.util.Comparator.comparingDouble(p -> p.distSqr(from)));
+        if (out.size() > 512) out = new ArrayList<>(out.subList(0, 512));
+        far.put(item, out);
+        return out;
+    }
+
+    public boolean hasFarSource(Item item, BlockPos from) {
+        return !farSources(item, from, 8).isEmpty();
+    }
+
     /** Nearest still-valid block that drops the item, or null. */
     @Nullable
     public BlockPos nextSource(Item item, BlockPos from) {

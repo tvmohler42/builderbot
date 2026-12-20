@@ -191,6 +191,7 @@ public final class Planner {
         visiting.add(item);
         List<Choice> out = new ArrayList<>();
         if (b.scan().hasSource(item)) out.add(new Choice(null, 2.0, How.GATHER));
+        else if (b.scan().hasFarSource(item, b.bot.blockPosition())) out.add(new Choice(null, 3.0, How.GATHER));
         if (FillBucketTask.canFill(b, item)) out.add(new Choice(null, 3.0, How.FILL));
         for (Option o : options(b.level(), item)) {
             double c = ctx.optionCost(o, 1, visiting);
@@ -321,7 +322,7 @@ public final class Planner {
             boolean outerCut = cut;
             cut = false;
 
-            double best = b.scan().hasSource(item) ? 2.0 : INF;
+            double best = b.scan().hasSource(item) ? 2.0 : b.scan().hasFarSource(item, b.bot.blockPosition()) ? 3.0 : INF;
             if (FillBucketTask.fluidOf(item) != null && FillBucketTask.canFill(b, item)) {
                 visiting.add(item);
                 best = Math.min(best, 2.0 + cost(Items.BUCKET, depth + 1, visiting));

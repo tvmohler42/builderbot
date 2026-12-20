@@ -208,6 +208,11 @@ public final class VoiceParser {
             if (sm.find() && !Set.of("the", "my", "blaze", "burner", "burners", "machine", "machines", "up", "it").contains(sm.group(1))) return Result.cmd("supply " + sm.group(1));
             return Result.cmd("supply");
         }
+        Matcher wh = Pattern.compile("\\bwhere(?: is| are|'s|s| can i find| do i find| can you find| to find)(?: my| the| some| any)? ([a-z ]+?)(?: at)?$").matcher(t.trim());
+        if (wh.find() && !wh.group(1).contains("problem") && !Set.of("you", "home", "it", "that", "this").contains(wh.group(1).trim())) {
+            String id = resolveItem(wh.group(1).trim());
+            if (id != null) return Result.cmd("where " + id);
+        }
         if (has(t, "show me", "where is the problem", "where's the problem", "wheres the problem", "point it out", "point to", "what's wrong",
                 "whats wrong", "next problem")) return Result.cmd("show");
         if (has(t, "teleport", "tp to me", "tp here", "warp to me", "beam me", "zap to me")) return Result.cmd("tp");

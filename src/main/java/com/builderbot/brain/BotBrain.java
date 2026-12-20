@@ -559,6 +559,11 @@ public class BotBrain {
             apTicks = 0;
             apStill = 0;
             apLast = bot.position();
+            // far away: teleport straight there instead of walking
+            if (BotConfig.ALLOW_TELEPORT.get() && bot.position().distanceToSqr(c) > (double) BotConfig.TELEPORT_DISTANCE.get() * BotConfig.TELEPORT_DISTANCE.get()
+                    && teleportNear(target)) {
+                return MOVING; // next tick it's within reach
+            }
             walkTo(target);
         }
         apTicks++;

@@ -213,6 +213,21 @@ You can also use an OpenAI key: set `aiProvider = "openai"`, `aiApiKey = "sk-...
 
 
 
+
+### Learn any machine and build it anywhere
+
+Look at a machine and say "learn this coal machine" (or `/bot learn coal`). The bot follows every connected part,
+records each block, its direction and its settings (filters, deployer modes, chain/belt setup), watches it run,
+and saves it as a schematic (`coal.nbt`) even if there never was one. Then look where you want another and say
+"build coal": it gathers and crafts everything and builds an exact copy with the same settings.
+`/bot build coal 90` rotates it.
+
+### It knows where things are
+
+`/bot where <item>` (or "where are my diamonds") lists what the bot carries, which of your chests hold it (anywhere
+loaded) and the nearest place to dig it up. Fetching, gathering and building teleport straight to anything more than
+24 blocks away (`teleportDistance` in the config), and gathering searches the whole loaded world, not just nearby.
+
 ### It can make anything in the pack
 
 The bot reads every recipe in the modpack (vanilla, Create and every other mod) and works out the whole chain itself.

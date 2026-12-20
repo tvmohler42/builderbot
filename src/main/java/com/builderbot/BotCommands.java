@@ -107,6 +107,8 @@ public final class BotCommands {
                             + mods.stream().map(m -> m.getDisplayName()).filter(n -> !n.equals("Minecraft") && !n.equals("Forge")).limit(12)
                             .collect(java.util.stream.Collectors.joining(", ")) + "...");
                 })))
+                .then(Commands.literal("where").then(Commands.argument("item", ItemArgument.item(ctx))
+                        .executes(c -> withBot(c, (bot, p) -> where(bot, p, ItemArgument.getItem(c, "item").getItem())))))
                 .then(Commands.literal("show").executes(c -> withBot(c, (bot, p) -> {
                     var e = bot.botBrain().nextProblem();
                     if (e == null) { bot.botBrain().say("I haven't found any problems to show you. Say \"maintain\" or \"check\" first."); return; }
@@ -739,6 +741,38 @@ public final class BotCommands {
     }
 
     /** Fuel the blaze burners (lava buckets first) and top up the machine's materials. No name = every machine I know, or the machines around me. */
+    /** Everywhere the bot knows this item is: its inventory, your chests (anywhere loaded), and the ground. */
+    private static void where(BuilderBotEntity bot, ServerPlayer p, net.minecraft.world.item.Item item) {
+        BotBrain brain = bot.botBrain();
+        brain.rescan();
+        StringBuilder sb = new StringBuilder();
+        int mine = brain.count(item);
+        if (mine > 0) sb.append("I have ").append(mine).append(". ");
+        List<String> chests = new java.util.ArrayList<>();
+        int total = 0;
+        for (BlockPos c : com.builderbot.brain.Storage.containers(brain)) {
+            net.minecraftforge.items.IItemHandler h = com.builderbot.brain.WorldScan.handler(p.serverLevel(), c, null);
+            if (h == null) continue;
+            int n = com.builderbot.brain.MachineDoctor.countIn(h, item);
+            if (n <= 0) continue;
+            total += n;
+            if (chests.size() < 4) chests.add(n + " at " + c.toShortString());
+        }
+        if (total > 0) sb.append("Your chests have ").append(total).append(" (").append(String.join(", ", chests)).append("). ");
+        List<BlockPos> ground = brain.scan().farSources(item, bot.blockPosition(), 8);
+        BlockPos dig = null;
+        for (BlockPos g : ground) if (brain.safeToDig(g, p.serverLevel().getBlockState(g))) { dig = g; break; }
+        if (dig != null) sb.append("Nearest place to dig some up: ").append(dig.toShortString()).append(". ");
+        if (sb.length() == 0) {
+            sb.append("I don't know where any ").append(BotBrain.name(item)).append(" is around here")
+                    .append(com.builderbot.brain.Ores.info(p.serverLevel(), item) != null ? ", but I can go mining for it." : ".");
+        } else {
+            sb.append("Say \"get ").append(BotBrain.name(item).toLowerCase()).append("\" and I'll teleport over and grab it.");
+        }
+        brain.setBoss(p.getUUID());
+        brain.say(sb.toString().trim());
+    }
+
     private static void supply(BuilderBotEntity bot, ServerPlayer p, @org.jetbrains.annotations.Nullable String name) {
         List<LearnedMachine> list;
         if (name != null) {
@@ -774,6 +808,13 @@ public final class BotCommands {
         if (bot == null) return 0;
         String name = StringArgumentType.getString(c, "schematic");
         Path file = Schematics.resolve(name, player.getGameProfile().getName());
+        LearnedMachine learnedM = bot.getMachines().get(name.toLowerCase().trim().replace(' ', '_'));
+        if (learnedM == null) learnedM = bot.getMachines().get(name.toLowerCase().replaceAll("(?i)\\s*(machine|farm|setup)$", "").trim());
+        if (learnedM != null) { // a machine it learned: build a copy (with all its settings) where you're looking
+            bot.botBrain().setBoss(player.getUUID());
+            copy(bot, player, learnedM.name(), degrees);
+            return 1;
+        }
         if (file == null) {
             bot.botBrain().setBoss(player.getUUID());
             String[] words = name.toLowerCase().split("[^a-z0-9]+");
