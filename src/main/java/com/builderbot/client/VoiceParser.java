@@ -163,6 +163,14 @@ public final class VoiceParser {
 
     private static Result parseInner(String raw) {
         String low = " " + raw.toLowerCase().replaceAll("[^a-z0-9_' ]", " ").replaceAll("\\s+", " ").trim() + " ";
+        if (low.matches(".*\\b(stop guarding|don't guard|dont guard|guard off|stop protecting)\\b.*")) return Result.cmd("guard off");
+        if (low.matches(".*\\b(unprotect|remove (the )?protection)\\b.*")) return Result.cmd("unprotect");
+        if (low.matches(".*\\b(guard|defend|patrol|keep (people|players|them) out)\\b.*")) return Result.cmd("guard on");
+        if (low.matches(".*\\b(protect|secure|lock down|claim)\\b.*")) {
+            java.util.regex.Matcher r = Pattern.compile("(\\d+) blocks?").matcher(low);
+            return Result.cmd(r.find() ? "protect " + r.group(1) : "protect");
+        }
+        if (low.matches(".*\\b(protections|protected areas)\\b.*")) return Result.cmd("protections");
         Matcher an = AREA_NAME.matcher(low);
         if (an.find()) return Result.cmd("area name " + an.group(1));
         Matcher mv = MOVE.matcher(low);

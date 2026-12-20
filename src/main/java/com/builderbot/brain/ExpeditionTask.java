@@ -291,7 +291,7 @@ public class ExpeditionTask extends Task {
             return OPEN;
         }
         if (noCollision) { placeFiller(b, p); return WORKING; } // water/lava in the way: plug it, then dig the plug
-        if (st.getDestroySpeed(l, p) < 0) return BLOCKED;
+        if (st.getDestroySpeed(l, p) < 0 || !com.builderbot.Protection.botMayEdit(l, p, b.bot)) return BLOCKED;
 
         if (st.requiresCorrectToolForDrops() && !b.hasCorrectTool(st)) {
             if (phase == 3) return BLOCKED; // on the way home: just squeeze past

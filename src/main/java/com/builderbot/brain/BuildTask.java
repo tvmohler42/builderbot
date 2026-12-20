@@ -202,6 +202,7 @@ public class BuildTask extends Task {
     private boolean shouldSkip(BotBrain b, Placement p) {
         BlockState target = p.state();
         BlockState cur = b.level().getBlockState(p.pos());
+        if (!com.builderbot.Protection.botMayEdit(b.level(), p.pos(), b.bot)) return true; // someone else's protected area
         // never smash chests/machines that are in the way
         if (!cur.isAir() && !cur.canBeReplaced() && cur.hasBlockEntity()) return true;
         if (!cur.isAir() && !cur.canBeReplaced() && !BotConfig.CLEAR_BUILD_AREA.get()) return true;

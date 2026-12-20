@@ -146,6 +146,7 @@ public class BotBrain {
         if (bot.tickCount % 20 == 0) updateChunks();
         if (bot.isNoGravity() && (stack.isEmpty() || supportedBelow())) bot.setNoGravity(false);
         if (stack.isEmpty()) {
+            if (bot.isGuarding()) guardTick();
             if (bot.tickCount % 100 == 0) autoJobs();
             return;
         }
@@ -181,6 +182,62 @@ public class BotBrain {
                 say("I couldn't finish: " + lastFailure);
             }
         }
+    }
+
+    private net.minecraft.world.entity.LivingEntity guardTarget;
+    private int guardCooldown;
+
+    /** Guard mode (when free): push intruders out of the owner's protected areas and fight monsters in them. */
+    private void guardTick() {
+        if (bot.tickCount % 10 == 0 || guardTarget == null || !guardTarget.isAlive()) guardTarget = findIntruder();
+        if (guardTarget == null) return;
+        if (bot.distanceToSqr(guardTarget) > 6.0) {
+            if (bot.tickCount % 10 == 0) bot.getNavigation().moveTo(guardTarget, 1.3);
+            return;
+        }
+        bot.getNavigation().stop();
+        bot.getLookControl().setLookAt(guardTarget, 30.0F, 30.0F);
+        if (guardCooldown-- > 0) return;
+        guardCooldown = 15;
+        bot.swing(InteractionHand.MAIN_HAND);
+        if (guardTarget instanceof net.minecraft.world.entity.player.Player p) {
+            // a firm shove toward the way out, no damage
+            Vec3 away = p.position().subtract(bot.position());
+            away = away.lengthSqr() < 0.01 ? new Vec3(1, 0, 0) : away.normalize();
+            p.setDeltaMovement(away.x * 1.4, 0.45, away.z * 1.4);
+            p.hurtMarked = true;
+            p.displayClientMessage(Component.literal("[" + bot.getName().getString() + "] Please leave, this area is protected.")
+                    .withStyle(ChatFormatting.RED), true);
+        } else {
+            ItemStack weapon = ItemStack.EMPTY;
+            for (int i = 0; i < inv().getContainerSize(); i++) {
+                if (inv().getItem(i).getItem() instanceof net.minecraft.world.item.SwordItem) { weapon = inv().getItem(i); break; }
+            }
+            if (!weapon.isEmpty()) showInHand(weapon);
+            bot.doHurtTarget(guardTarget);
+        }
+    }
+
+    @Nullable
+    private net.minecraft.world.entity.LivingEntity findIntruder() {
+        UUID owner = bot.getOwner();
+        if (owner == null) return null;
+        com.builderbot.Protection prot = com.builderbot.Protection.get(level());
+        if (prot.areas().stream().noneMatch(a -> a.owner().equals(owner))) return null;
+        net.minecraft.world.entity.LivingEntity best = null;
+        double bestD = Double.MAX_VALUE;
+        for (net.minecraft.world.entity.LivingEntity e : level().getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class,
+                bot.getBoundingBox().inflate(32), x -> x.isAlive() && x != bot)) {
+            com.builderbot.Protection.Area a = prot.at(e.blockPosition());
+            if (a == null || !a.owner().equals(owner)) continue;
+            boolean intruder = e instanceof net.minecraft.world.entity.player.Player p
+                    ? !a.allows(p.getUUID()) && !p.hasPermissions(2) && !p.isSpectator() && !p.isCreative()
+                    : e instanceof net.minecraft.world.entity.monster.Enemy;
+            if (!intruder) continue;
+            double d = bot.distanceToSqr(e);
+            if (d < bestD) { bestD = d; best = e; }
+        }
+        return best;
     }
 
     /** When idle: look after learned machines and empty farms on their timers. */
@@ -386,6 +443,7 @@ public class BotBrain {
 
     /** Ticks needed to break a block, or -1 if it is unbreakable. */
     public int mineTicks(BlockState state, BlockPos pos, ItemStack tool) {
+        if (!com.builderbot.Protection.botMayEdit(level(), pos, bot)) return -1; // someone else's protected area
         float hardness = state.getDestroySpeed(level(), pos);
         if (hardness < 0) return -1;
         float speed = tool.isEmpty() ? 1.0F : Math.max(1.0F, tool.getDestroySpeed(state));

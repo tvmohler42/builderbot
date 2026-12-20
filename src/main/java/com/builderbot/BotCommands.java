@@ -175,6 +175,7 @@ public final class BotCommands {
                             return withBot(c, (bot, p) -> {
                                 if (!bot.isOwner(p)) { bot.botBrain().say("Only my owner can choose who I listen to."); return; }
                                 bot.getTrusted().put(friend.getUUID(), friend.getName().getString());
+                                if (bot.getOwner() != null) Protection.syncTrust(p.getServer(), bot.getOwner(), bot.getTrusted().keySet());
                                 bot.botBrain().say("OK, I'll listen to " + friend.getName().getString() + " too.");
                                 friend.sendSystemMessage(BotBrain.tagged(bot.getName().getString(), p.getName().getString()
                                         + " says I can take orders from you! Craft a Bot Remote and right-click me with it, or use /bot commands."));
@@ -189,7 +190,43 @@ public final class BotCommands {
                             if (!bot.isOwner(p)) { bot.botBrain().say("Only my owner can choose who I listen to."); return; }
                             String n = StringArgumentType.getString(c, "name");
                             boolean removed = bot.getTrusted().values().removeIf(v -> v.equalsIgnoreCase(n));
+                            if (bot.getOwner() != null) Protection.syncTrust(p.getServer(), bot.getOwner(), bot.getTrusted().keySet());
                             bot.botBrain().say(removed ? "I won't take orders from " + n + " anymore." : n + " wasn't on my list.");
+                        }))))
+                .then(Commands.literal("protect")
+                        .executes(c -> withBot(c, (bot, p) -> protect(bot, p, 24)))
+                        .then(Commands.argument("radius", IntegerArgumentType.integer(4, 128))
+                                .executes(c -> withBot(c, (bot, p) -> protect(bot, p, IntegerArgumentType.getInteger(c, "radius"))))))
+                .then(Commands.literal("unprotect").executes(c -> withBot(c, (bot, p) -> {
+                    Protection prot = Protection.get(p.serverLevel());
+                    Protection.Area a = prot.at(p.blockPosition());
+                    if (a == null) { bot.botBrain().say("You're not standing in a protected area."); return; }
+                    if (!a.owner().equals(p.getUUID()) && !p.hasPermissions(2)) { bot.botBrain().say("That's not your protected area."); return; }
+                    prot.remove(a);
+                    bot.botBrain().say("Protection removed from '" + a.name() + "'.");
+                })))
+                .then(Commands.literal("protections").executes(c -> withBot(c, (bot, p) -> {
+                    List<String> mine = new java.util.ArrayList<>();
+                    for (ServerLevel l : p.getServer().getAllLevels()) {
+                        for (Protection.Area a : Protection.get(l).areas()) {
+                            if (a.owner().equals(bot.getOwner())) {
+                                mine.add("'" + a.name() + "' (" + a.min().getX() + "," + a.min().getZ() + " to " + a.max().getX() + "," + a.max().getZ() + ")");
+                            }
+                        }
+                    }
+                    bot.botBrain().say(mine.isEmpty() ? "No protected areas yet. Stand in your base and say \"protect my base\"."
+                            : "Protected: " + String.join("; ", mine) + (bot.isGuarding() ? ". Guard mode is on." : ". Guard mode is off."));
+                })))
+                .then(Commands.literal("guard")
+                        .then(Commands.literal("on").executes(c -> withBot(c, (bot, p) -> {
+                            UUID o = bot.getOwner() != null ? bot.getOwner() : p.getUUID();
+                            if (Protection.get(p.serverLevel()).areas().stream().noneMatch(a -> a.owner().equals(o))) protect(bot, p, 24);
+                            bot.setGuarding(true);
+                            bot.botBrain().say("Guard mode on. When I'm free, I'll push intruders out of your protected areas and fight monsters in them.");
+                        })))
+                        .then(Commands.literal("off").executes(c -> withBot(c, (bot, p) -> {
+                            bot.setGuarding(false);
+                            bot.botBrain().say("Guard mode off. Your areas are still protected from building and breaking.");
                         }))))
                 .then(Commands.literal("trusted").executes(c -> withBot(c, (bot, p) -> bot.botBrain().say(bot.getTrusted().isEmpty()
                         ? "I only listen to my owner. Say \"listen to <name> too\" to add someone."
@@ -487,6 +524,34 @@ public final class BotCommands {
         List<BlockPos> targets = chestsFor(bot, p, where, label);
         if (targets.isEmpty()) { bot.botBrain().say("Look at an approved chest (or stand in a storage area) and say \"fill this\"."); return; }
         bot.botBrain().start(new com.builderbot.brain.FillTask(targets, label[0]), p);
+    }
+
+    /** Protect the storage area you're in, or a square around you (full height). Owner only. */
+    private static void protect(BuilderBotEntity bot, ServerPlayer p, int radius) {
+        if (!bot.isOwner(p)) { bot.botBrain().say("Only my owner can set up protection."); return; }
+        UUID owner = bot.getOwner() != null ? bot.getOwner() : p.getUUID();
+        ServerPlayer ownerPlayer = p.getServer().getPlayerList().getPlayer(owner);
+        String ownerName = ownerPlayer != null ? ownerPlayer.getName().getString() : p.getName().getString();
+        Protection prot = Protection.get(p.serverLevel());
+        com.builderbot.brain.Storage.Zone z = zoneAt(bot, p);
+        BlockPos min, max;
+        String name;
+        if (z != null) {
+            min = z.min(); max = z.max(); name = z.name();
+        } else {
+            BlockPos c = p.blockPosition();
+            min = c.offset(-radius, 0, -radius); max = c.offset(radius, 0, radius);
+            int n = 1;
+            while (true) { final String cand = n == 1 ? "base" : "base" + n; if (prot.areas().stream().noneMatch(a -> a.name().equals(cand) && a.owner().equals(owner))) { name = cand; break; } n++; }
+        }
+        for (Protection.Area a : prot.areas()) {
+            boolean overlap = a.min().getX() <= max.getX() && a.max().getX() >= min.getX() && a.min().getZ() <= max.getZ() && a.max().getZ() >= min.getZ();
+            if (overlap && !a.owner().equals(owner)) { bot.botBrain().say("That overlaps " + a.ownerName() + "'s protected area, so I can't protect it."); return; }
+        }
+        prot.add(new Protection.Area(name, min, max, owner, ownerName, new java.util.HashSet<>(bot.getTrusted().keySet())));
+        bot.botBrain().say("Protected '" + name + "' (" + (max.getX() - min.getX() + 1) + "x" + (max.getZ() - min.getZ() + 1)
+                + ", bedrock to sky). Only you" + (bot.getTrusted().isEmpty() ? "" : ", " + String.join(", ", bot.getTrusted().values()))
+                + " and ops can build, break or open things there. Say \"guard my base\" and I'll push intruders out too.");
     }
 
     /** Approve every chest and barrel within a radius of the player (your storage room). */

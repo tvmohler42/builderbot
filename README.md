@@ -28,7 +28,7 @@ A robot helper you can talk to. Create is optional: without it, everything excep
 
 ## Download
 
-**Get the latest jar from the [Releases page](https://github.com/tvmohler42/builderbot/releases)**: `builderbot-1.20.1-6.0.1.jar`, not the "-slim" one. Put it in your `mods` folder (in CurseForge: your profile → ⋮ → Open Folder → mods).
+**Get the latest jar from the [Releases page](https://github.com/tvmohler42/builderbot/releases)**: `builderbot-1.20.1-6.1.0.jar`, not the "-slim" one. Put it in your `mods` folder (in CurseForge: your profile → ⋮ → Open Folder → mods).
 
 In game, you get a **Builder Bot Guide** book when you place your bot. Type `/bot help` any time for a quick list of what to say, or `/bot guide` for a new copy of the book.
 
@@ -41,7 +41,7 @@ gradlew.bat build        (Windows)
 ./gradlew build          (Mac/Linux)
 ```
 
-Install **`build/libs/builderbot-1.20.1-6.0.1.jar`**, the one without "-slim" (that one has no voice).
+Install **`build/libs/builderbot-1.20.1-6.1.0.jar`**, the one without "-slim" (that one has no voice).
 
 **No Java?** Push the folder to GitHub. The included workflow builds it on the **Actions** tab.
 
@@ -92,6 +92,7 @@ On a call, say its name first ("Sparky, sort my chests"). After that it listens 
 | "move everything from mine to vault", "take the iron from mine and put it in storage" | Carries items between areas |
 | "fill this chest" (look at it), "fill the ores area", "restock the vault" | Fills chests with more of what's already in them |
 | "listen to Steve too", "stop listening to Steve" | Shares control of the bot |
+| "protect my base", "protect 40 blocks", "guard my base", "stop guarding" | Security for your area |
 | "come here", "go home", "set home", "status", "stop" | What it sounds like |
 
 ## Commands
@@ -169,6 +170,19 @@ Commands go to your linked bot (via the remote), or the nearest bot you're allow
 
 - **Deliveries:** add a name and it goes to that player: "get Steve 10 diamonds", "give Alex some food", "suit up Steve", "bring my bow to Alex". You both get a message when it's delivered.
 - **Sharing control:** "listen to Steve too" (`/bot trust Steve`) lets Steve give it orders, link his own remote, call it and ask for things. Only you can add or remove people.
+
+## Security: protect your base
+
+- **"Protect my base"** (`/bot protect [radius]`) protects everything within 24 blocks of you (or the radius you give), from bedrock to sky. If you're standing in a named storage area, it protects that area instead.
+  - Inside it, only you, the players you trust and server ops can break or place blocks, open chests and doors, use buckets, or hurt animals, item frames and the bot.
+  - Outsiders can't attack you or your trusted friends there.
+  - Creepers and TNT can't break blocks there.
+  - Other players' bots can't build or dig there.
+- **Alerts:** when someone you don't trust walks in, you get a message saying who and where. They see that the area is protected.
+- **"Guard my base"** (`/bot guard on`) turns on guard mode. Whenever the bot is free, it walks up to intruders and shoves them back out, without hurting them, and fights monsters inside. If you haven't protected anything yet, it protects the area around you first.
+- `/bot unprotect` (stand inside the area), `/bot protections` lists them, `/bot guard off`.
+- Protected areas show as a red outline while you hold the remote.
+- Protection is saved with the world, and it keeps working even when the bot is far away or unloaded.
 
 ## Safety: whose stuff it touches
 

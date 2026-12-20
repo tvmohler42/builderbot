@@ -67,6 +67,7 @@ public class BuilderBotEntity extends PathfinderMob {
     private final List<BlockPos> armory = new ArrayList<>();
     private final List<BlockPos> chests = new ArrayList<>(); // the only storage it may use
     private final Map<UUID, String> trusted = new LinkedHashMap<>(); // other players it also listens to
+    private boolean guarding; // patrol protected areas: push out intruders, fight monsters
     private final List<com.builderbot.brain.Storage.Zone> zones = new ArrayList<>(); // storage areas drawn with the remote
     private int autoFarmMinutes;
     public long lastAutoFarm;
@@ -117,6 +118,8 @@ public class BuilderBotEntity extends PathfinderMob {
     public List<com.builderbot.brain.Storage.Zone> getZones() { return zones; }
 
     public Map<UUID, String> getTrusted() { return trusted; }
+    public boolean isGuarding() { return guarding; }
+    public void setGuarding(boolean on) { guarding = on; }
 
     /** The owner, players the owner trusts, and server ops can give orders. A bot with no owner yet belongs to whoever uses it first. */
     public boolean canControl(Player p) {
@@ -208,6 +211,8 @@ public class BuilderBotEntity extends PathfinderMob {
 
     private static final net.minecraft.core.particles.DustParticleOptions ORANGE =
             new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(1.0F, 0.64F, 0.23F), 1.0F);
+    private static final net.minecraft.core.particles.DustParticleOptions RED =
+            new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(1.0F, 0.15F, 0.15F), 1.2F);
     private static final net.minecraft.core.particles.DustParticleOptions BLUE =
             new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(0.3F, 0.8F, 1.0F), 1.0F);
 
@@ -219,6 +224,11 @@ public class BuilderBotEntity extends PathfinderMob {
         ItemStack remote = BotRemoteItem.linked(p.getMainHandItem()) != null ? p.getMainHandItem() : p.getOffhandItem();
         if (!getUUID().equals(BotRemoteItem.linked(remote))) return;
         for (com.builderbot.brain.Storage.Zone z : zones) outline(sl, p, z.min(), z.max(), ORANGE);
+        for (Protection.Area a : Protection.get(sl).areas()) { // protected areas in red, drawn around the player's height
+            if (!a.owner().equals(owner)) continue;
+            int y = p.blockPosition().getY();
+            outline(sl, p, new BlockPos(a.min().getX(), y - 2, a.min().getZ()), new BlockPos(a.max().getX(), y + 4, a.max().getZ()), RED);
+        }
         BlockPos c1 = BotRemoteItem.corner(remote);
         if (c1 != null) {
             net.minecraft.world.phys.HitResult hit = p.pick(24.0D, 0.0F, false);
@@ -376,6 +386,7 @@ public class BuilderBotEntity extends PathfinderMob {
         ListTag tl = new ListTag();
         trusted.forEach((id, name) -> { CompoundTag e = new CompoundTag(); e.putUUID("U", id); e.putString("N", name); tl.add(e); });
         tag.put("Trusted", tl);
+        tag.putBoolean("Guarding", guarding);
         ListTag zt = new ListTag();
         for (com.builderbot.brain.Storage.Zone z : zones) {
             CompoundTag e = new CompoundTag();
@@ -438,6 +449,7 @@ public class BuilderBotEntity extends PathfinderMob {
         trusted.clear();
         ListTag tl = tag.getList("Trusted", Tag.TAG_COMPOUND);
         for (int i = 0; i < tl.size(); i++) trusted.put(tl.getCompound(i).getUUID("U"), tl.getCompound(i).getString("N"));
+        guarding = tag.getBoolean("Guarding");
         zones.clear();
         ListTag zt = tag.getList("Areas", Tag.TAG_COMPOUND);
         for (int i = 0; i < zt.size(); i++) {
