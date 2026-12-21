@@ -113,7 +113,7 @@ public class ExpeditionTask extends Task {
         if (phase == 0 && startSpot == null && walkTicks == 0) {
             ServerPlayer p0 = b.boss();
             dir = p0 != null && p0.level() == b.level() ? p0.getDirection() : b.bot.getDirection();
-            BlockPos cave = BotConfig.ALLOW_TELEPORT.get() ? findCave(b) : null;
+            BlockPos cave = b.mayTeleport() ? findCave(b) : null;
             if (cave != null) { // the smart way: pop into a real cave far from your base
                 origin = b.bot.blockPosition();
                 teleported = true;
@@ -257,7 +257,7 @@ public class ExpeditionTask extends Task {
 
     private void blocked(BotBrain b, BlockPos here) {
         digging = null;
-        if (turns >= 4 && relocations < 3 && BotConfig.ALLOW_TELEPORT.get() && phase != 3) { // try a different cave instead of giving up
+        if (turns >= 4 && relocations < 3 && b.mayTeleport() && phase != 3) { // try a different cave instead of giving up
             triedCaves.add(here);
             BlockPos cave = findCave(b);
             if (cave != null && triedCaves.stream().noneMatch(t -> t.closerThan(cave, 24))) {

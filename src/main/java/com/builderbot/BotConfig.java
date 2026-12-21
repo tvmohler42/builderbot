@@ -24,6 +24,10 @@ public final class BotConfig {
     public static final ForgeConfigSpec.BooleanValue SHOW_PROGRESS;
     public static final ForgeConfigSpec.BooleanValue KEEP_BOT_LOADED;
     public static final ForgeConfigSpec.BooleanValue DEFEND_OWNER;
+    // survival companion mode
+    public static final ForgeConfigSpec.BooleanValue SURVIVAL_ALLOWED, SURVIVAL_TELEPORT, SURVIVAL_GATHER, SURVIVAL_BUILD, SURVIVAL_RECOVERY;
+    public static final ForgeConfigSpec.ConfigValue<String> SURVIVAL_AUTONOMY, SURVIVAL_COMBAT;
+    public static final ForgeConfigSpec.IntValue SURVIVAL_FOLLOW_DISTANCE, SURVIVAL_HUNGER, SURVIVAL_LIGHT_RADIUS, SURVIVAL_MAX_TORCHES;
     public static final ForgeConfigSpec.ConfigValue<String> AI_KEY;
     public static final ForgeConfigSpec.ConfigValue<String> AI_MODEL;
     public static final ForgeConfigSpec.ConfigValue<String> AI_PROVIDER;
@@ -97,6 +101,27 @@ public final class BotConfig {
                         "Local (Ollama): a model that supports tools, e.g. qwen2.5:7b (8 GB graphics card), qwen2.5:14b (12-16 GB), llama3.1:8b.",
                         "Leave as claude-sonnet-5-5 with \"local\" and it automatically uses qwen2.5:7b. OpenAI: e.g. gpt-4o-mini.")
                 .define("aiModel", "claude-sonnet-5-5");
+        b.pop();
+        b.push("survival");
+        SURVIVAL_ALLOWED = b.comment("Allow Survival Companion Mode (\"help me survive\").").define("allowSurvivalMode", true);
+        SURVIVAL_AUTONOMY = b.comment("How much the bot does on its own in survival mode:",
+                        "ask = it suggests everything and waits for \"yes\" (except feeding you and fighting);",
+                        "balanced = it gets food and basic tools on its own, asks before trips, builds and spending resources;",
+                        "full = it also goes on iron runs, makes beds and lights the base on its own. A permanent base spot is always asked.")
+                .define("autonomy", "balanced", v -> v instanceof String s && java.util.Set.of("ask", "balanced", "full").contains(s));
+        SURVIVAL_COMBAT = b.comment("Fighting in survival mode: passive = only fights back when hit;",
+                        "defend = also fights anything attacking or targeting you; aggressive = also clears hostile mobs within 12 blocks of you.")
+                .define("combat", "defend", v -> v instanceof String s && java.util.Set.of("passive", "defend", "aggressive").contains(s));
+        SURVIVAL_TELEPORT = b.comment("Let the bot teleport while survival mode is on (to you, into caves, to fights). Off keeps it a walking companion.")
+                .define("allowTeleport", false);
+        SURVIVAL_GATHER = b.comment("Let it gather, hunt, mine and craft on its own in survival mode (tools, food, iron, beds).").define("allowGathering", true);
+        SURVIVAL_BUILD = b.comment("Let it offer shelters, a starter base and torches in survival mode (it always asks first).").define("allowBuilding", true);
+        SURVIVAL_RECOVERY = b.comment("When its owner dies, go to the spot and bring back their dropped items (graves are never opened; it guides you to them).")
+                .define("deathRecovery", true);
+        SURVIVAL_FOLLOW_DISTANCE = b.comment("How close it stays when following you.").defineInRange("followDistance", 5, 2, 24);
+        SURVIVAL_HUNGER = b.comment("Bring food when your hunger bar drops to this (20 = full, 6 = can't sprint).").defineInRange("feedAtHunger", 12, 1, 19);
+        SURVIVAL_LIGHT_RADIUS = b.comment("How far around the base it looks for dark spots to light.").defineInRange("lightRadius", 24, 8, 64);
+        SURVIVAL_MAX_TORCHES = b.comment("Most torches it places in one lighting round.").defineInRange("maxTorches", 48, 1, 256);
         b.pop();
         SPEC = b.build();
     }

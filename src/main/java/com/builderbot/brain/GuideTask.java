@@ -76,7 +76,7 @@ public class GuideTask extends Task {
 
         // the bot walks a few blocks ahead of the player, waiting if they fall behind
         double botToPlayer = b.bot.distanceTo(p);
-        if (botToPlayer > 40 && BotConfig.ALLOW_TELEPORT.get()) {
+        if (botToPlayer > 40 && b.mayTeleport()) {
             b.teleportToPlayer(p);
             return Status.RUNNING;
         }

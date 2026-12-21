@@ -80,6 +80,49 @@ public class BotBrain {
 
     // ------------------------------------------------------------------ job control
 
+    /** Teleporting is allowed by the server config, and not switched off by survival mode. */
+    public boolean mayTeleport() {
+        return BotConfig.ALLOW_TELEPORT.get() && (!bot.survival().on || BotConfig.SURVIVAL_TELEPORT.get());
+    }
+
+    // ------------------------------------------------------------------ asking first ("want me to ...?" / yes / no)
+
+    @Nullable private String proposalKey;
+    @Nullable private Runnable proposalYes;
+    private long proposalUntil;
+
+    /** Ask the owner something; "yes" runs it, "no" (or 2 minutes of silence) drops it. */
+    public void propose(String key, String question, Runnable yes) {
+        proposalKey = key;
+        proposalYes = yes;
+        proposalUntil = level().getGameTime() + 2400;
+        say(question + " (yes / no)");
+    }
+
+    public boolean hasProposal() {
+        if (proposalYes != null && level().getGameTime() > proposalUntil) { proposalYes = null; proposalKey = null; }
+        return proposalYes != null;
+    }
+
+    public boolean acceptProposal() {
+        if (!hasProposal()) return false;
+        Runnable r = proposalYes;
+        proposalYes = null;
+        proposalKey = null;
+        r.run();
+        return true;
+    }
+
+    public boolean declineProposal() {
+        if (!hasProposal()) return false;
+        bot.survival().declined(proposalKey, level().getGameTime(), proposalKey.equals("base") ? 30 : 15);
+        proposalYes = null;
+        proposalKey = null;
+        cancelPreview();
+        say("OK, I won't. Ask me any time.");
+        return true;
+    }
+
     public void start(Task root, @Nullable ServerPlayer boss) {
         start(root, boss == null ? null : boss.getUUID());
     }
@@ -567,6 +610,7 @@ public class BotBrain {
         if (bot.isNoGravity() && (stack.isEmpty() || supportedBelow())) bot.setNoGravity(false);
         if (stack.isEmpty()) {
             if (bot.isGuarding()) guardTick();
+            if (bot.tickCount % 10 == 0) stanceTick();
             if (bot.tickCount % 100 == 0) autoJobs();
             return;
         }
@@ -629,6 +673,7 @@ public class BotBrain {
                 if (g != null) { foe = g; defending = true; chaseTicks = 0; }
             }
         }
+        if (foe != null && !inHoldRange(foe)) foe = null;
         if (foe == null || !foe.isAlive() || ++chaseTicks > 400) {
             foe = null;
             // all clear: after a few calm seconds, go back to where it was working and carry on
@@ -636,7 +681,7 @@ public class BotBrain {
                 BlockPos back = workSpot;
                 workSpot = null;
                 if (!stack.isEmpty()) {
-                    if (bot.blockPosition().distSqr(back) > 16 * 16 && BotConfig.ALLOW_TELEPORT.get()) teleportNear(back);
+                    if (bot.blockPosition().distSqr(back) > 16 * 16 && mayTeleport()) teleportNear(back);
                     say("You're safe. Back to " + stack.peekLast().describe() + ".");
                 }
             }
@@ -650,13 +695,13 @@ public class BotBrain {
                 lastRescueSay = level().getGameTime();
                 say(d2 > 24 * 24 ? "Hang on, I'm coming to help!" : "I've got it!");
             }
-            if (d2 > 24 * 24 && BotConfig.ALLOW_TELEPORT.get()) { teleportNear(foe.blockPosition()); d2 = bot.distanceToSqr(foe); }
+            if (d2 > 24 * 24 && mayTeleport()) { teleportNear(foe.blockPosition()); d2 = bot.distanceToSqr(foe); }
         }
         bot.getLookControl().setLookAt(foe, 30.0F, 30.0F);
         if (d2 > 3.2 * 3.2) {
             if (chaseTicks % 10 == 1) bot.getNavigation().moveTo(foe, 1.35);
             if ((chaseTicks > 60 || defending && chaseTicks > 30 && bot.getNavigation().isDone()) && d2 > (defending ? 8 * 8 : 20 * 20)
-                    && BotConfig.ALLOW_TELEPORT.get()) { teleportNear(foe.blockPosition()); chaseTicks = 2; }
+                    && mayTeleport()) { teleportNear(foe.blockPosition()); chaseTicks = 2; }
             return true;
         }
         bot.getNavigation().stop();
@@ -724,14 +769,36 @@ public class BotBrain {
 
     /** Something is hurting or about to hurt its owner, anywhere in this dimension (even if they're far away). */
     @Nullable
+    /** Follow / guard: stay near the owner on foot. Hold: stay on the spot. (Only while it has no job.) */
+    private void stanceTick() {
+        Survival sv = bot.survival();
+        if (sv.stance == Survival.Stance.NONE) return;
+        if (sv.stance == Survival.Stance.HOLD) {
+            if (sv.holdPos != null && bot.blockPosition().distSqr(sv.holdPos) > 9) bot.getNavigation().moveTo(sv.holdPos.getX() + .5, sv.holdPos.getY(), sv.holdPos.getZ() + .5, 1.0);
+            return;
+        }
+        UUID oid = bot.getOwner();
+        ServerPlayer o = oid == null ? null : level().getServer().getPlayerList().getPlayer(oid);
+        if (o == null || o.level() != level() || o.isSpectator()) return;
+        int keep = sv.stance == Survival.Stance.GUARD ? 3 : BotConfig.SURVIVAL_FOLLOW_DISTANCE.get();
+        double d = bot.distanceTo(o);
+        if (d > 96 && mayTeleport()) { teleportToPlayer(o); return; }
+        if (d > keep) bot.getNavigation().moveTo(o, d > 12 ? 1.25 : 1.0);
+        else { bot.getNavigation().stop(); bot.getLookControl().setLookAt(o); }
+    }
+
     private net.minecraft.world.entity.LivingEntity ownerThreat() {
         if (!BotConfig.DEFEND_OWNER.get()) return null;
         UUID ownerId = bot.getOwner();
         ServerPlayer owner = ownerId == null ? null : level().getServer().getPlayerList().getPlayer(ownerId);
         if (owner == null || owner.level() != level() || !owner.isAlive() || owner.isCreative() || owner.isSpectator()) return null;
+        Survival sv = bot.survival();
+        String style = sv.on ? BotConfig.SURVIVAL_COMBAT.get() : "defend";
+        if (sv.stance == Survival.Stance.GUARD) style = "aggressive";
         net.minecraft.world.entity.LivingEntity hit = owner.getLastHurtByMob();
         if (hit != null && hit.isAlive() && owner.tickCount - owner.getLastHurtByMobTimestamp() < 200 && fightable(hit)
-                && hit.distanceToSqr(owner) < 32 * 32) return hit;
+                && hit.distanceToSqr(owner) < 32 * 32 && inHoldRange(hit)) return hit;
+        if (style.equals("passive")) return null;
         net.minecraft.world.entity.LivingEntity best = null;
         double bestD = Double.MAX_VALUE;
         for (net.minecraft.world.entity.Mob m : level().getEntitiesOfClass(net.minecraft.world.entity.Mob.class, owner.getBoundingBox().inflate(16))) {
@@ -739,10 +806,17 @@ public class BotBrain {
             double d = m.distanceToSqr(owner);
             boolean danger = m.getTarget() == owner                                       // it's after you (skeletons, zombies, angry endermen...)
                     || m instanceof net.minecraft.world.entity.monster.Creeper && d < 7 * 7  // creeper sneaking up
-                    || m instanceof net.minecraft.world.entity.monster.Enemy && !(m instanceof net.minecraft.world.entity.NeutralMob) && d < 5 * 5;
-            if (danger && d < bestD) { bestD = d; best = m; }
+                    || m instanceof net.minecraft.world.entity.monster.Enemy && !(m instanceof net.minecraft.world.entity.NeutralMob)
+                       && d < (style.equals("aggressive") ? 12 * 12 : 5 * 5);
+            if (danger && d < bestD && inHoldRange(m)) { bestD = d; best = m; }
         }
         return best;
+    }
+
+    /** Holding position: only fight things that come close to the spot. */
+    private boolean inHoldRange(net.minecraft.world.entity.Entity e) {
+        Survival sv = bot.survival();
+        return sv.stance != Survival.Stance.HOLD || sv.holdPos == null || e.blockPosition().distSqr(sv.holdPos) < 16 * 16;
     }
 
     private boolean fightable(net.minecraft.world.entity.LivingEntity e) {
@@ -880,7 +954,12 @@ public class BotBrain {
         // you look hungry: bring food (at most every 2 minutes)
         UUID ownerId = bot.getOwner();
         ServerPlayer owner = ownerId == null ? null : level().getServer().getPlayerList().getPlayer(ownerId);
-        if (bot.isAutoFood() && owner != null && owner.level() == level() && owner.distanceToSqr(bot) < 64 * 64
+        // survival companion mode: its own plan (food, shelter, tools, base, iron, lights...) comes first
+        if (bot.survival().on && BotConfig.SURVIVAL_ALLOWED.get() && owner != null) {
+            bot.survival().plan(this, owner);
+            if (!stack.isEmpty() || hasProposal()) return;
+        }
+        if (bot.isAutoFood() && !bot.survival().on && owner != null && owner.level() == level() && owner.distanceToSqr(bot) < 64 * 64
                 && owner.getFoodData().getFoodLevel() <= 6 && now - bot.lastAutoFood >= 2400) {
             bot.lastAutoFood = now;
             net.minecraft.world.item.Item food = Pantry.pick(this);
@@ -910,7 +989,7 @@ public class BotBrain {
                 start(new DepositTask(loose), ownerId);
                 return;
             }
-            if (level().dimension() == bot.getHomeDim() && bot.blockPosition().distSqr(bot.getHome()) > 48 * 48) {
+            if (bot.survival().stance == Survival.Stance.NONE && level().dimension() == bot.getHomeDim() && bot.blockPosition().distSqr(bot.getHome()) > 48 * 48) {
                 start(new GoToTask(bot.getHome()), ownerId);
                 return;
             }
@@ -1186,7 +1265,7 @@ public class BotBrain {
             apStill = 0;
             apLast = bot.position();
             // far away: teleport straight there instead of walking
-            if (BotConfig.ALLOW_TELEPORT.get() && bot.position().distanceToSqr(c) > (double) BotConfig.TELEPORT_DISTANCE.get() * BotConfig.TELEPORT_DISTANCE.get()
+            if (mayTeleport() && bot.position().distanceToSqr(c) > (double) BotConfig.TELEPORT_DISTANCE.get() * BotConfig.TELEPORT_DISTANCE.get()
                     && teleportNear(target)) {
                 return MOVING; // next tick it's within reach
             }
@@ -1201,7 +1280,7 @@ public class BotBrain {
         }
         if (apStill >= 60 || apTicks >= 400) {
             apTarget = null;
-            if (BotConfig.ALLOW_TELEPORT.get() && teleportNear(target)) return MOVING;
+            if (mayTeleport() && teleportNear(target)) return MOVING;
             return FAILED;
         }
         return MOVING;

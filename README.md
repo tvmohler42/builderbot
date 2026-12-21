@@ -269,6 +269,39 @@ loaded) and the nearest place to dig it up. Fetching, gathering and building tel
 
 
 
+
+## Survival Companion Mode
+
+Start a new world with nothing but the bot: say **"help me survive"** (`/bot survival on`). It's a behaviour profile on
+top of everything else, so building, machines and automation all still work. It checks your situation with simple
+local rules (no AI calls): your tools, armor, food, hunger, health, bed, base, the time of day, whether you're out in
+the open, and what's in storage. Then it does the most useful thing next, using its normal gathering, crafting,
+building, hunting, mining and combat.
+
+- **Get me started:** its own stone pickaxe, then stone pickaxe, axe and sword for you (only what you're missing) and a
+  crafting table if you have no base. `/bot starter`.
+- **Food:** when your hunger drops (`feedAtHunger`) and you're low on food, it hands you food it has, brings it from
+  storage, cooks something, or hunts (never the last two animals of a kind, never babies or penned animals). "I'm hungry" / `/bot feedme`.
+- **Shelter:** at dusk, if you're out in the open, it offers to lead you home, or to build a quick hut around you.
+  `/bot shelter`. **Beds:** it offers to make one (hunting sheep for wool if needed). `/bot bed`.
+- **Bodyguard:** "follow me", "guard me" (stays close and clears hostiles near you), "hold position" (guards the spot),
+  "stop following". It walks; teleporting is off in survival mode unless the config allows it.
+- **Starter base:** finds a flat, dry spot nearby and shows the house there (door, chest, crafting table, furnace,
+  torches). It always asks first; "base here" puts it where you're looking. Confirming sets home and the home storage area.
+- **Iron rush:** finds a safe cave away from your base, mines iron and coal, smelts and makes you an iron pickaxe and
+  sword, then iron armor. `/bot ironrush`, `/bot ironarmor`.
+- **Lighting:** finds the open ground around the base where mobs can spawn and covers it with as few torches as
+  possible. `/bot light [radius]`.
+- **Death recovery:** when you respawn, it walks to where you died. If a grave mod made a grave, it never opens it: it
+  waits there keeping mobs off and shows you the way. Otherwise it picks up your dropped items and hands back exactly those.
+- **"What should I do next?"** (`/bot next`): the top three things to do, with why, and what it can do for you.
+- **Asking first:** anything big (trips, builds, a base spot, spending resources) comes as "Want me to ...? (yes / no)".
+  "No" means it won't ask about that again for a while.
+
+Server config (`[survival]` in builderbot-common.toml): `allowSurvivalMode`, `autonomy` (ask / balanced / full),
+`combat` (passive / defend / aggressive), `allowTeleport`, `allowGathering`, `allowBuilding`, `deathRecovery`,
+`followDistance`, `feedAtHunger`, `lightRadius`, `maxTorches`.
+
 ### "Take me to..." and area jobs
 
 - **Guiding:** "take me to diamonds / a village / the nearest desert / some cows / my iron farm / home". It finds it

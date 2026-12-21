@@ -269,7 +269,34 @@ public final class BotCommands {
                                 .executes(c -> withBot(c, (bot, p) -> preview(bot, p, StringArgumentType.getString(c, "name"), 0, false)))
                                 .then(Commands.argument("rotation", IntegerArgumentType.integer(0, 270))
                                         .executes(c -> withBot(c, (bot, p) -> preview(bot, p, StringArgumentType.getString(c, "name"), IntegerArgumentType.getInteger(c, "rotation"), false))))))
+                .then(Commands.literal("no").executes(c -> withBot(c, (bot, p) -> {
+                    if (!bot.botBrain().declineProposal()) { bot.botBrain().cancelPreview(); bot.botBrain().say("OK."); }
+                })))
+                .then(Commands.literal("survival")
+                        .executes(c -> withBot(c, (bot, p) -> survivalStatus(bot, p)))
+                        .then(Commands.literal("on").executes(c -> withBot(c, (bot, p) -> survivalOn(bot, p, true))))
+                        .then(Commands.literal("off").executes(c -> withBot(c, (bot, p) -> survivalOn(bot, p, false)))))
+                .then(Commands.literal("next").executes(c -> withBot(c, (bot, p) -> com.builderbot.brain.Survival.advise(bot.botBrain(), p))))
+                .then(Commands.literal("follow").executes(c -> withBot(c, (bot, p) -> stance(bot, p, com.builderbot.brain.Survival.Stance.FOLLOW))))
+                .then(Commands.literal("bodyguard").executes(c -> withBot(c, (bot, p) -> stance(bot, p, com.builderbot.brain.Survival.Stance.GUARD))))
+                .then(Commands.literal("hold").executes(c -> withBot(c, (bot, p) -> stance(bot, p, com.builderbot.brain.Survival.Stance.HOLD))))
+                .then(Commands.literal("unfollow").executes(c -> withBot(c, (bot, p) -> stance(bot, p, com.builderbot.brain.Survival.Stance.NONE))))
+                .then(Commands.literal("starter").executes(c -> withBot(c, (bot, p) -> survivalJob(bot, p, "starter"))))
+                .then(Commands.literal("feedme").executes(c -> withBot(c, (bot, p) -> survivalJob(bot, p, "food"))))
+                .then(Commands.literal("shelter").executes(c -> withBot(c, (bot, p) -> survivalJob(bot, p, "shelter"))))
+                .then(Commands.literal("startbase").executes(c -> withBot(c, (bot, p) -> survivalJob(bot, p, "base"))))
+                .then(Commands.literal("basehere").executes(c -> withBot(c, (bot, p) -> survivalJob(bot, p, "basehere"))))
+                .then(Commands.literal("ironrush").executes(c -> withBot(c, (bot, p) -> survivalJob(bot, p, "iron"))))
+                .then(Commands.literal("ironarmor").executes(c -> withBot(c, (bot, p) -> survivalJob(bot, p, "armor"))))
+                .then(Commands.literal("bed").executes(c -> withBot(c, (bot, p) -> survivalJob(bot, p, "bed"))))
+                .then(Commands.literal("light")
+                        .executes(c -> withBot(c, (bot, p) -> survivalJob(bot, p, "light")))
+                        .then(Commands.argument("radius", IntegerArgumentType.integer(4, 64))
+                                .executes(c -> withBot(c, (bot, p) -> {
+                                    bot.botBrain().start(new com.builderbot.brain.LightTask(p.blockPosition(), IntegerArgumentType.getInteger(c, "radius")), p);
+                                }))))
                 .then(Commands.literal("confirm").executes(c -> withBot(c, (bot, p) -> {
+                    if (bot.botBrain().acceptProposal()) return;
                     if (!bot.botBrain().confirmPreview(p)) bot.botBrain().say("There's no preview to confirm. Say \"preview <name>\" first.");
                 })))
                 .then(Commands.literal("progress")
@@ -1052,6 +1079,72 @@ public final class BotCommands {
 
     /** Fuel the blaze burners (lava buckets first) and top up the machine's materials. No name = every machine I know, or the machines around me. */
     /** Everywhere the bot knows this item is: its inventory, your chests (anywhere loaded), and the ground. */
+    // ------------------------------------------------------------------ survival companion mode
+
+    private static void survivalOn(BuilderBotEntity bot, ServerPlayer p, boolean on) {
+        BotBrain b = bot.botBrain();
+        if (on && !BotConfig.SURVIVAL_ALLOWED.get()) { b.say("Survival mode is turned off on this server."); return; }
+        if (!bot.isOwner(p)) { b.say("Only my owner can switch survival mode."); return; }
+        var sv = bot.survival();
+        sv.on = on;
+        b.setBoss(p.getUUID());
+        if (on) {
+            if (sv.stance == com.builderbot.brain.Survival.Stance.NONE) sv.stance = com.builderbot.brain.Survival.Stance.FOLLOW;
+            b.say("Survival mode on! I'll stay with you, keep you fed and safe, and help you get set up. I'll ask before anything big. "
+                    + "Say \"what should I do next\" any time, \"hold position\" or \"guard me\" to change how I follow, and \"stop survival mode\" to end it.");
+            com.builderbot.brain.Survival.advise(b, p);
+        } else {
+            sv.stance = com.builderbot.brain.Survival.Stance.NONE;
+            b.say("Survival mode off. Back to normal jobs.");
+        }
+    }
+
+    private static void survivalStatus(BuilderBotEntity bot, ServerPlayer p) {
+        var sv = bot.survival();
+        var s = com.builderbot.brain.Survival.assess(bot.botBrain(), p);
+        String tier = s.pick() < 0 ? "no pickaxe" : s.pick() == 0 ? "wood" : s.pick() == 1 ? "stone" : s.pick() == 2 ? "iron" : "diamond+";
+        bot.botBrain().say("Survival mode: " + (sv.on ? "on" : "off") + ", " + sv.stance.name().toLowerCase() + " (" + BotConfig.SURVIVAL_AUTONOMY.get()
+                + " autonomy). You: " + tier + " tools, " + s.armor() + " armor, " + s.foodItems() + " food, hunger " + s.hunger() + "/20, "
+                + (s.bed() ? "bed set" : "no bed") + ", " + (s.base() ? "base set" : "no base") + ".");
+    }
+
+    private static void stance(BuilderBotEntity bot, ServerPlayer p, com.builderbot.brain.Survival.Stance st) {
+        var sv = bot.survival();
+        BotBrain b = bot.botBrain();
+        sv.stance = st;
+        b.setBoss(p.getUUID());
+        if (st != com.builderbot.brain.Survival.Stance.NONE) b.stop();
+        switch (st) {
+            case FOLLOW -> b.say("Following you.");
+            case GUARD -> b.say("Bodyguard mode: I'll stick right by you and take out any hostile mob that gets close.");
+            case HOLD -> { sv.holdPos = bot.blockPosition(); b.say("Holding this spot. I'll fight anything that comes close. Say \"follow me\" when you want me again."); }
+            case NONE -> b.say("OK, I'll stop following.");
+        }
+    }
+
+    private static void survivalJob(BuilderBotEntity bot, ServerPlayer p, String what) {
+        BotBrain b = bot.botBrain();
+        b.setBoss(p.getUUID());
+        com.builderbot.brain.Task t = switch (what) {
+            case "starter" -> com.builderbot.brain.Survival.starterTools(b, p);
+            case "food" -> com.builderbot.brain.Survival.feed(b, p);
+            case "iron" -> com.builderbot.brain.Survival.ironTools(b, p);
+            case "armor" -> com.builderbot.brain.Survival.ironArmor(b, p);
+            case "bed" -> new com.builderbot.brain.FetchTask(net.minecraft.world.item.Items.WHITE_BED, 1, false, p.getUUID());
+            case "light" -> new com.builderbot.brain.LightTask(bot.hasHome() ? bot.getHome() : p.blockPosition(), BotConfig.SURVIVAL_LIGHT_RADIUS.get());
+            default -> null;
+        };
+        switch (what) {
+            case "shelter" -> { com.builderbot.brain.Survival.offerShelter(b, p, true); return; }
+            case "base" -> { com.builderbot.brain.Survival.offerBase(b, p); return; }
+            case "basehere" -> { com.builderbot.brain.Survival.proposeBaseAt(b, p, p.blockPosition().relative(p.getDirection(), 5), p.getDirection()); return; }
+            default -> { }
+        }
+        if (t == null) return;
+        b.start(t, p);
+        b.say("On it: " + t.describe() + ".");
+    }
+
     /** "clear out a 40 by 40 area and fill it with stone": plan it, show the outline, wait for "yes". */
     private static void areaJob(BuilderBotEntity bot, ServerPlayer p, String text) {
         BotBrain brain = bot.botBrain();
@@ -1213,7 +1306,7 @@ public final class BotCommands {
         brain.say(sb.toString().trim());
     }
 
-    private static final java.util.Set<String> INSTANT = java.util.Set.of("stop", "come", "tp", "status", "home", "show", "upgrades", "help", "guide", "continue", "leaveit", "remote", "progress", "takeme", "pointme", "job", "recall", "stats", "history", "queue", "notes");
+    private static final java.util.Set<String> INSTANT = java.util.Set.of("stop", "come", "tp", "status", "home", "show", "upgrades", "help", "guide", "continue", "leaveit", "remote", "progress", "takeme", "pointme", "job", "no", "survival", "next", "follow", "bodyguard", "hold", "unfollow", "confirm", "recall", "stats", "history", "queue", "notes");
 
     /**
      * Something you said (voice, chat or the phone), with the quick parser's guess: "cmd || what you said".
@@ -1734,7 +1827,7 @@ public final class BotCommands {
         BuilderBotEntity bot = nearestBot(c.getSource(), player);
         if (bot == null) return 0;
         boolean far = player.level() != bot.level() || player.distanceToSqr(bot) > 48 * 48;
-        if (far && BotConfig.ALLOW_TELEPORT.get()) { // too far to walk: just pop over
+        if (far && bot.botBrain().mayTeleport()) { // too far to walk: just pop over
             bot.botBrain().stop();
             bot.botBrain().setBoss(player.getUUID());
             bot.botBrain().say("You're far away, so I'm teleporting to you!" + (bot.botBrain().hasPausedJob()

@@ -168,7 +168,24 @@ public final class VoiceParser {
         // short yes / no answers to "the outline is showing, say yes to start"
         String bare = low.trim();
         if (bare.matches("(yes|yeah|yep|sure|ok|okay|do it|go ahead|start|start it|yes do it|yes please|go for it)")) return Result.cmd("confirm");
-        if (bare.matches("(no|nope|cancel|cancel that|never mind|nevermind|don't|dont)")) return Result.cmd("preview cancel");
+        if (bare.matches("(no|nope|no thanks|cancel|cancel that|never mind|nevermind|don't|dont|not now)")) return Result.cmd("no");
+        // survival companion mode
+        if (has(low, "stop survival", "survival mode off", "survival off", "end survival", "turn off survival")) return Result.cmd("survival off");
+        if (has(low, "help me survive", "survival mode", "start survival", "survival on", "keep me alive", "be my survival", "survival companion")) return Result.cmd("survival on");
+        if (has(low, "what should i do next", "what do i do next", "what next", "what now", "what should i do", "next step", "what's next", "whats next")) return Result.cmd("next");
+        if (has(low, "stop following", "don't follow", "dont follow", "quit following")) return Result.cmd("unfollow");
+        if (has(low, "follow me", "come with me", "stay with me", "stick with me", "tag along")) return Result.cmd("follow");
+        if (has(low, "guard me", "protect me", "bodyguard", "watch my back", "keep me safe", "defend me")) return Result.cmd("bodyguard");
+        if (has(low, "hold position", "stay here", "wait here", "stay put", "hold here", "stand here", "don't move", "dont move")) return Result.cmd("hold");
+        if (has(low, "get me started", "starter tools", "make me tools", "make me some tools", "stone tools")) return Result.cmd("starter");
+        if (has(low, "i'm hungry", "im hungry", "feed me", "i need food", "get me food", "bring me food", "i'm starving", "im starving")) return Result.cmd("feedme");
+        if (has(low, "build a shelter", "make a shelter", "emergency shelter", "shelter for the night", "hide for the night")) return Result.cmd("shelter");
+        if (has(low, "base here", "home here", "build the base here", "put the base here", "build my base here")) return Result.cmd("basehere");
+        if (has(low, "starter base", "find a base", "make a base", "build a base", "build me a base", "set up a base", "where should i live")) return Result.cmd("startbase");
+        if (has(low, "iron run", "iron rush", "get me iron tools", "go get iron")) return Result.cmd("ironrush");
+        if (has(low, "iron armor", "iron armour", "make me armor", "make me armour")) return Result.cmd("ironarmor");
+        if (has(low, "make me a bed", "i need a bed", "get me a bed")) return Result.cmd("bed");
+        if (has(low, "light up", "place torches", "put torches", "torch the area", "light the base", "light it up", "too dark")) return Result.cmd("light");
         // area jobs: "clear out a 40 by 40 area and fill it with stone"
         if (com.builderbot.brain.AreaJobs.looksLikeJob(low)) return Result.cmd("job " + bare);
         // guiding: "take me to diamonds", "where can i find a village", "help me find cows"

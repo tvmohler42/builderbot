@@ -18,17 +18,18 @@ import java.util.Map;
 
 /** Hunt mobs for their drops (endermen for pearls, spiders for string...). */
 public class HuntTask extends Task {
-    private static final Map<Item, EntityType<?>> PREY = Map.of(
-            Items.ENDER_PEARL, EntityType.ENDERMAN,
-            Items.STRING, EntityType.SPIDER,
-            Items.BONE, EntityType.SKELETON,
-            Items.ROTTEN_FLESH, EntityType.ZOMBIE,
-            Items.LEATHER, EntityType.COW,
-            Items.BEEF, EntityType.COW,
-            Items.PORKCHOP, EntityType.PIG,
-            Items.FEATHER, EntityType.CHICKEN,
-            Items.CHICKEN, EntityType.CHICKEN,
-            Items.MUTTON, EntityType.SHEEP);
+    private static final Map<Item, EntityType<?>> PREY = Map.ofEntries(
+            Map.entry(Items.ENDER_PEARL, EntityType.ENDERMAN),
+            Map.entry(Items.STRING, EntityType.SPIDER),
+            Map.entry(Items.BONE, EntityType.SKELETON),
+            Map.entry(Items.ROTTEN_FLESH, EntityType.ZOMBIE),
+            Map.entry(Items.LEATHER, EntityType.COW),
+            Map.entry(Items.BEEF, EntityType.COW),
+            Map.entry(Items.PORKCHOP, EntityType.PIG),
+            Map.entry(Items.FEATHER, EntityType.CHICKEN),
+            Map.entry(Items.CHICKEN, EntityType.CHICKEN),
+            Map.entry(Items.MUTTON, EntityType.SHEEP),
+            Map.entry(Items.WHITE_WOOL, EntityType.SHEEP));
     private static final int RANGE = 48;
 
     public final Item item;
@@ -90,6 +91,11 @@ public class HuntTask extends Task {
     private static LivingEntity nearest(BotBrain b, EntityType<?> type) {
         List<LivingEntity> l = b.level().getEntitiesOfClass(LivingEntity.class,
                 b.bot.getBoundingBox().inflate(RANGE), e -> e.getType() == type && e.isAlive() && !looksOwned(b, e));
+        // wild animals: always leave at least two so they can breed back (and never take babies)
+        if (!l.isEmpty() && l.get(0) instanceof net.minecraft.world.entity.animal.Animal) {
+            l.removeIf(LivingEntity::isBaby);
+            if (l.size() <= 2) return null;
+        }
         return l.stream().min(Comparator.comparingDouble(b.bot::distanceToSqr)).orElse(null);
     }
 
@@ -126,7 +132,7 @@ public class HuntTask extends Task {
 
         if (b.bot.distanceToSqr(prey) > 2.6 * 2.6) {
             if (b.bot.tickCount % 10 == 0) b.bot.getNavigation().moveTo(prey, 1.2);
-            if (++chase > 200 && BotConfig.ALLOW_TELEPORT.get()) { // can't path to it: hop over
+            if (++chase > 200 && b.mayTeleport()) { // can't path to it: hop over
                 b.bot.teleportTo(prey.getX(), prey.getY(), prey.getZ());
                 chase = 0;
             }

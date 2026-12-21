@@ -289,6 +289,9 @@ public class BuilderBotEntity extends PathfinderMob {
     public void setOwner(UUID owner) { this.owner = owner; }
     public boolean hasHome() { return home != null; }
     public BlockPos getHome() { return home != null ? home : blockPosition(); }
+    private final com.builderbot.brain.Survival survival = new com.builderbot.brain.Survival();
+    public com.builderbot.brain.Survival survival() { return survival; }
+
     public void setHome(BlockPos home) { this.home = home.immutable(); this.homeDim = level().dimension(); }
     public ResourceKey<Level> getHomeDim() { return homeDim; }
     public Map<String, List<BlockPos>> getFarms() { return farms; }
@@ -678,6 +681,7 @@ public class BuilderBotEntity extends PathfinderMob {
         tag.put("KeepStocked", keep);
         tag.put("Jobs", botBrain.saveJobs());
         tag.put("Ticket", botBrain.saveTicket());
+        tag.put("Survival", survival.save());
         ListTag nl = new ListTag();
         for (String n : notes) nl.add(net.minecraft.nbt.StringTag.valueOf(n));
         tag.put("Notes", nl);
@@ -766,6 +770,7 @@ public class BuilderBotEntity extends PathfinderMob {
         }
         botBrain.loadJobs(tag.getList("Jobs", Tag.TAG_COMPOUND));
         botBrain.loadTicket(tag.getCompound("Ticket"));
+        survival.load(tag.getCompound("Survival"));
         notes.clear();
         for (Tag t : tag.getList("Notes", Tag.TAG_STRING)) notes.add(t.getAsString());
         queue.clear();
