@@ -28,6 +28,11 @@ public class FetchTask extends Task {
         this.recipient = recipient;
     }
 
+    private boolean allowAi = true;
+
+    /** Plain local planning only (survival jobs): never hand a stuck step to the AI brain. */
+    public FetchTask noAi() { allowAi = false; return this; }
+
     @Override
     public boolean announcesOwnResult() { return true; }
 
@@ -35,7 +40,7 @@ public class FetchTask extends Task {
     public Status tick(BotBrain b) {
         if (phase == 0) {
             int target = b.count(item) + count;
-            Task t = mineOnly ? ObtainTask.miningTask(b, item, target) : new ObtainTask(item, target);
+            Task t = mineOnly ? ObtainTask.miningTask(b, item, target) : allowAi ? new ObtainTask(item, target) : new ObtainTask(item, target).noAi();
             if (t == null) return fail(b, BotBrain.name(item) + " isn't an ore I can dig for from here. Try /bot get instead");
             if (!b.push(t)) return fail(b, b.lastFailure);
             phase = 1;

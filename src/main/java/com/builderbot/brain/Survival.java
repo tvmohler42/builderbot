@@ -104,7 +104,7 @@ public final class Survival {
         int iron = b.count(Items.IRON_INGOT) + Storage.countInStorage(b, Items.IRON_INGOT) + count(p, Items.IRON_INGOT);
         int coal = b.count(Items.COAL) + b.count(Items.CHARCOAL) + Storage.countInStorage(b, Items.COAL) + count(p, Items.COAL);
         return new Situation(pick, axe, sword, p.getArmorValue(), ironFull, food, p.getFoodData().getFoodLevel(), p.getHealth(),
-                bed, bot.hasHome(), table, dusk, night, exposed, homeDist, create, iron, coal);
+                bed, hasBase(bot), table, dusk, night, exposed, homeDist, create, iron, coal);
     }
 
     // ------------------------------------------------------------------ steps
@@ -139,8 +139,16 @@ public final class Survival {
 
         if (s.pick() < 1 || s.axe() < 1 || s.sword() < 1) {
             String miss = joinMissing(s.pick() < 1 ? "pickaxe" : null, s.axe() < 1 ? "axe" : null, s.sword() < 1 ? "sword" : null);
-            out.add(new Step("tools", 70, "You need stone tools: " + miss + ".", "make you stone tools (" + miss + ")",
-                    gather ? () -> starterTools(b, p) : null, ask, 5));
+            boolean wood = !noWood(b, p), stone = wood && !noStone(b, p);
+            if (!wood)
+                out.add(new Step("tools", 70, "You need tools, but there are no trees anywhere near here (a flat world?). "
+                        + "Give me some logs and cobblestone, or move somewhere with trees, and I'll make them.", "", null, false, 10));
+            else if (!stone)
+                out.add(new Step("tools", 70, "You need tools. There are trees but no stone in reach, so I can only make wooden ones until we find stone.",
+                        "make you wooden tools", gather ? () -> woodTools(b, p) : null, ask, 5));
+            else
+                out.add(new Step("tools", 70, "You need stone tools: " + miss + ".", "make you stone tools (" + miss + ")",
+                        gather ? () -> starterTools(b, p) : null, ask, 5));
         }
         if (!s.base() && build && !s.night())
             out.add(new Step("base", 60, "You don't have a base yet: a small house with a chest, crafting table, furnace and torches.",
@@ -148,7 +156,7 @@ public final class Survival {
         if (!s.bed())
             out.add(new Step("bed", 50, "You have no bed or spawn point: if you die you'll respawn far away.",
                     "make you a bed (it needs 3 wool, so it may hunt sheep)",
-                    gather ? () -> new FetchTask(Items.WHITE_BED, 1, false, pid) : null, !full, 15));
+                    gather ? () -> new FetchTask(Items.WHITE_BED, 1, false, pid).noAi() : null, !full, 15));
         if (s.pick() >= 1 && s.pick() < 2 && !s.night())
             out.add(new Step("iron", 45, "Iron is next: an iron pickaxe and sword (it'll find a safe cave, mine iron and coal and smelt it).",
                     "go on an iron run for your iron pickaxe and sword", gather ? () -> ironTools(b, p) : null, !full, 15));
@@ -157,9 +165,10 @@ public final class Survival {
                     "make you iron armor", gather ? () -> ironArmor(b, p) : null, !full, 15));
         if (s.base() && build) {
             int dark = LightTask.darkSpots(b, b.bot.getHome(), BotConfig.SURVIVAL_LIGHT_RADIUS.get()).size();
+            int torches = Math.min(BotConfig.SURVIVAL_MAX_TORCHES.get(), (dark + 199) / 200 + (dark > 0 ? 1 : 0));
             if (dark >= 3)
-                out.add(new Step("light", 35, dark + " torches would stop mobs spawning around your base.",
-                        "light up the base (" + dark + " torches)", () -> new LightTask(b.bot.getHome(), BotConfig.SURVIVAL_LIGHT_RADIUS.get()), !full, 20));
+                out.add(new Step("light", 35, "About " + torches + " torches would stop mobs spawning on the open ground around your base.",
+                        "light up the base (about " + torches + " torches)", () -> new LightTask(b.bot.getHome(), BotConfig.SURVIVAL_LIGHT_RADIUS.get()), !full, 20));
         }
         if (s.pick() >= 2 && s.armor() >= 15 && !s.createStarted())
             out.add(new Step("create", 20, "You're ready for Create: make andesite alloy (andesite + iron nuggets), then a water wheel, "
@@ -244,17 +253,17 @@ public final class Survival {
         }
         if (!best.isEmpty()) return new GiveTask(best.getItem(), Math.min(best.getCount(), 8), p.getUUID());
         Item stored = Pantry.pick(b);
-        if (stored != null) return new FetchTask(stored, 8, false, p.getUUID());
+        if (stored != null) return new FetchTask(stored, 8, false, p.getUUID()).noAi();
         if (!BotConfig.SURVIVAL_GATHER.get()) return null;
         Object[][] animals = {{EntityType.COW, Items.COOKED_BEEF}, {EntityType.PIG, Items.COOKED_PORKCHOP},
                 {EntityType.SHEEP, Items.COOKED_MUTTON}, {EntityType.CHICKEN, Items.COOKED_CHICKEN}};
         for (Object[] a : animals) {
             @SuppressWarnings("unchecked") EntityType<? extends Animal> type = (EntityType<? extends Animal>) a[0];
             int n = b.level().getEntities(type, new AABB(b.bot.blockPosition()).inflate(48), e -> e.isAlive() && !e.isBaby()).size();
-            if (n >= 3) return new FetchTask((Item) a[1], Math.min(4, n - 2), false, p.getUUID());
+            if (n >= 3) return new FetchTask((Item) a[1], Math.min(4, n - 2), false, p.getUUID()).noAi();
         }
         if (b.scan().farSources(Items.SWEET_BERRIES, b.bot.blockPosition(), 4).size() > 0)
-            return new FetchTask(Items.SWEET_BERRIES, 12, false, p.getUUID());
+            return new FetchTask(Items.SWEET_BERRIES, 12, false, p.getUUID()).noAi();
         b.say("I can't find food around here: no spare animals (I leave at least two of each) and nothing in storage.");
         return null;
     }
@@ -263,19 +272,28 @@ public final class Survival {
     public static Task starterTools(BotBrain b, ServerPlayer p) {
         java.util.UUID pid = p.getUUID();
         List<Supplier<Task>> steps = new ArrayList<>();
-        steps.add(() -> b.count(Items.STONE_PICKAXE) + b.count(Items.IRON_PICKAXE) + b.count(Items.DIAMOND_PICKAXE) > 0 ? null : new ObtainTask(Items.STONE_PICKAXE, 1));
-        steps.add(() -> assess(b, p).pick() >= 1 ? null : new FetchTask(Items.STONE_PICKAXE, 1, false, pid));
-        steps.add(() -> assess(b, p).axe() >= 1 ? null : new FetchTask(Items.STONE_AXE, 1, false, pid));
-        steps.add(() -> assess(b, p).sword() >= 1 ? null : new FetchTask(Items.STONE_SWORD, 1, false, pid));
-        steps.add(() -> b.bot.hasHome() || assess(b, p).craftingTable() ? null : new FetchTask(Items.CRAFTING_TABLE, 1, false, pid));
+        steps.add(() -> b.count(Items.STONE_PICKAXE) + b.count(Items.IRON_PICKAXE) + b.count(Items.DIAMOND_PICKAXE) > 0 ? null : new ObtainTask(Items.STONE_PICKAXE, 1).noAi());
+        steps.add(() -> assess(b, p).pick() >= 1 ? null : new FetchTask(Items.STONE_PICKAXE, 1, false, pid).noAi());
+        steps.add(() -> assess(b, p).axe() >= 1 ? null : new FetchTask(Items.STONE_AXE, 1, false, pid).noAi());
+        steps.add(() -> assess(b, p).sword() >= 1 ? null : new FetchTask(Items.STONE_SWORD, 1, false, pid).noAi());
+        steps.add(() -> b.bot.hasHome() || assess(b, p).craftingTable() ? null : new FetchTask(Items.CRAFTING_TABLE, 1, false, pid).noAi());
         return new SequenceTask("getting you started (stone tools)", steps);
+    }
+
+    public static Task woodTools(BotBrain b, ServerPlayer p) {
+        java.util.UUID pid = p.getUUID();
+        List<Supplier<Task>> steps = new ArrayList<>();
+        steps.add(() -> assess(b, p).pick() >= 0 ? null : new FetchTask(Items.WOODEN_PICKAXE, 1, false, pid).noAi());
+        steps.add(() -> assess(b, p).axe() >= 0 ? null : new FetchTask(Items.WOODEN_AXE, 1, false, pid).noAi());
+        steps.add(() -> assess(b, p).sword() >= 0 ? null : new FetchTask(Items.WOODEN_SWORD, 1, false, pid).noAi());
+        return new SequenceTask("making you wooden tools", steps);
     }
 
     public static Task ironTools(BotBrain b, ServerPlayer p) {
         java.util.UUID pid = p.getUUID();
         List<Supplier<Task>> steps = new ArrayList<>();
-        steps.add(() -> assess(b, p).pick() >= 2 ? null : new FetchTask(Items.IRON_PICKAXE, 1, false, pid));
-        steps.add(() -> assess(b, p).sword() >= 2 ? null : new FetchTask(Items.IRON_SWORD, 1, false, pid));
+        steps.add(() -> assess(b, p).pick() >= 2 ? null : new FetchTask(Items.IRON_PICKAXE, 1, false, pid).noAi());
+        steps.add(() -> assess(b, p).sword() >= 2 ? null : new FetchTask(Items.IRON_SWORD, 1, false, pid).noAi());
         return new SequenceTask("iron run (pickaxe and sword)", steps);
     }
 
@@ -287,7 +305,7 @@ public final class Survival {
         for (Object[] pc : pieces) {
             EquipmentSlot slot = (EquipmentSlot) pc[0];
             Item it = (Item) pc[1];
-            steps.add(() -> atLeastIron(p.getItemBySlot(slot), slot) || count(p, it) > 0 ? null : new FetchTask(it, 1, false, pid));
+            steps.add(() -> atLeastIron(p.getItemBySlot(slot), slot) || count(p, it) > 0 ? null : new FetchTask(it, 1, false, pid).noAi());
         }
         return new SequenceTask("making you iron armor", steps);
     }
@@ -387,6 +405,30 @@ public final class Survival {
     }
 
     // ------------------------------------------------------------------ helpers
+
+    /** A real base: you set a home area or showed it chests (where the bot was first placed doesn't count). */
+    public static boolean hasBase(BuilderBotEntity bot) {
+        return bot.getZones().stream().anyMatch(z -> z.name().equals("home")) || !bot.getChests().isEmpty();
+    }
+
+    /** No trees within reach and no wood anywhere it can use (a flat world, a desert...). */
+    static boolean noWood(BotBrain b, ServerPlayer p) {
+        Item[] logs = {Items.OAK_LOG, Items.SPRUCE_LOG, Items.BIRCH_LOG, Items.JUNGLE_LOG, Items.ACACIA_LOG, Items.DARK_OAK_LOG, Items.MANGROVE_LOG, Items.CHERRY_LOG};
+        for (Item it : logs) if (b.count(it) > 0 || count(p, it) > 0 || Storage.countInStorage(b, it) > 0) return false;
+        for (Item it : new Item[]{Items.OAK_PLANKS, Items.SPRUCE_PLANKS, Items.BIRCH_PLANKS, Items.STICK})
+            if (b.count(it) > 0 || count(p, it) > 0 || Storage.countInStorage(b, it) > 0) return false;
+        for (Item it : logs) if (!b.scan().farSources(it, b.bot.blockPosition(), 6).isEmpty()) return false;
+        return true;
+    }
+
+    /** No stone within reach and none on hand (cobblestone, or deepslate/blackstone that work the same). */
+    static boolean noStone(BotBrain b, ServerPlayer p) {
+        for (Item it : new Item[]{Items.COBBLESTONE, Items.COBBLED_DEEPSLATE, Items.BLACKSTONE})
+            if (b.count(it) > 0 || count(p, it) > 0 || Storage.countInStorage(b, it) > 0) return false;
+        for (Item it : new Item[]{Items.COBBLESTONE, Items.STONE, Items.COBBLED_DEEPSLATE})
+            if (!b.scan().farSources(it, b.bot.blockPosition(), 6).isEmpty()) return false;
+        return true;
+    }
 
     static boolean goodFood(ItemStack s) {
         if (s.isEmpty() || !s.isEdible()) return false;

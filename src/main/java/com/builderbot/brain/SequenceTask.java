@@ -21,12 +21,15 @@ public class SequenceTask extends Task {
             Boolean r = takeChildResult();
             if (r == null) return Status.RUNNING;
             waiting = false;
-            if (!r) failed++;
+            if (!r) {
+                failed++;
+                if (b.lastFailure != null && !b.lastFailure.isBlank()) b.say(b.lastFailure);
+            }
         }
         while (++i < steps.size()) {
             Task t = steps.get(i).get();
             if (t == null) continue;
-            if (!b.push(t)) { failed++; continue; }
+            if (!b.push(t)) { failed++; if (b.lastFailure != null && !b.lastFailure.isBlank()) b.say(b.lastFailure); continue; }
             waiting = true;
             return Status.RUNNING;
         }

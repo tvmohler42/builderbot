@@ -297,6 +297,8 @@ public class BotBrain {
 
     public void cancelPreview() { preview = null; }
 
+    public boolean hasPreview() { return preview != null && level().getGameTime() <= previewUntil; }
+
     private void showPreview() {
         if (preview == null) return;
         if (level().getGameTime() > previewUntil) { preview = null; return; }

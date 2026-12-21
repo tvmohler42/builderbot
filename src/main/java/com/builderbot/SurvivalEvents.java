@@ -13,6 +13,34 @@ import java.util.Optional;
 /** Death recovery: when a bot's owner respawns, the bot heads to where they died for their things. */
 @Mod.EventBusSubscriber(modid = BuilderBotMod.MODID)
 public class SurvivalEvents {
+    private static final java.util.Set<String> YES = java.util.Set.of("yes", "yeah", "yep", "y", "sure", "ok", "okay", "do it", "go ahead", "yes please", "yes do it");
+    private static final java.util.Set<String> NO = java.util.Set.of("no", "nope", "n", "no thanks", "not now", "cancel", "nah");
+
+    /** A plain "yes" / "no" typed in chat answers the bot's question (no need to say its name). */
+    @SubscribeEvent
+    public static void onChat(net.minecraftforge.event.ServerChatEvent event) {
+        String msg = event.getRawText().toLowerCase().replaceAll("[^a-z ]", "").trim();
+        boolean yes = YES.contains(msg), no = NO.contains(msg);
+        if (!yes && !no) return;
+        ServerPlayer p = event.getPlayer();
+        p.getServer().execute(() -> { // after the chat line shows
+            List<BuilderBotEntity> bots;
+            synchronized (BuilderBotEntity.LOADED) { bots = new ArrayList<>(BuilderBotEntity.LOADED); }
+            bots.sort(java.util.Comparator.comparingDouble(b -> b.level() == p.level() ? b.distanceToSqr(p) : Double.MAX_VALUE));
+            for (BuilderBotEntity bot : bots) {
+                if (!bot.isAlive() || !bot.canControl(p)) continue;
+                var brain = bot.botBrain();
+                if (yes) {
+                    if (brain.acceptProposal()) return;
+                    if (brain.hasPreview() && brain.confirmPreview(p)) return;
+                } else {
+                    if (brain.declineProposal()) return;
+                    if (brain.hasPreview()) { brain.cancelPreview(); brain.say("OK, cancelled."); return; }
+                }
+            }
+        });
+    }
+
     @SubscribeEvent
     public static void onRespawn(PlayerEvent.PlayerRespawnEvent event) {
         if (event.isEndConquered() || !BotConfig.SURVIVAL_RECOVERY.get()) return;
