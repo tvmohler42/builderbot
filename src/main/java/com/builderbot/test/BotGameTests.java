@@ -283,7 +283,8 @@ public class BotGameTests {
         b.botBrain().start(new BuildTask(job.name(), job.placements(), b.botBrain()), (UUID) null);
         h.succeedWhen(() -> {
             for (BuildTask.Placement pl : job.placements())
-                if (h.getLevel().getBlockState(pl.pos()).getBlock() != pl.state().getBlock())
+                if (h.getLevel().getBlockState(pl.pos()).getBlock() != pl.state().getBlock()
+                        && !(pl.state().isAir() && h.getLevel().getBlockState(pl.pos()).canBeReplaced())) // water flowing in is fine
                     h.fail("block at " + pl.pos() + " is " + h.getLevel().getBlockState(pl.pos()).getBlock() + ", wanted " + pl.state().getBlock() + "; doing: " + doing(b));
         });
     }
