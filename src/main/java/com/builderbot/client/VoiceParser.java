@@ -202,6 +202,28 @@ public final class VoiceParser {
             return Result.cmd("help");
         }
         if (has(t, "stop", "cancel", "never mind", "nevermind", "quit it")) return Result.cmd("stop");
+        Matcher sk = Pattern.compile("\\b(?:look like|wear|use|put on) ([a-z0-9_]{3,16})(?:'s|s)? skin\\b").matcher(t);
+        if (sk.find()) {
+            String w = sk.group(1);
+            if (java.util.Arrays.asList("classic", "copper", "iron", "gold", "diamond", "netherite").contains(w)) return Result.cmd("skin " + w);
+            if (!Set.of("my", "the", "a", "your").contains(w)) return Result.cmd("skin player " + w);
+        }
+        if (has(t, "look like me", "wear my skin", "use my skin") && net.minecraft.client.Minecraft.getInstance().player != null) {
+            return Result.cmd("skin player " + net.minecraft.client.Minecraft.getInstance().player.getGameProfile().getName());
+        }
+        Matcher sk2 = Pattern.compile("\\blook like ([a-z0-9_]{3,16})$").matcher(t.trim());
+        if (sk2.find() && !Set.of("me", "you", "a robot").contains(sk2.group(1))) return Result.cmd("skin player " + sk2.group(1));
+        if (has(t, "scout", "look around for", "find structures", "explore the area")) return Result.cmd("scout");
+        if (has(t, "places you know", "what have you found", "what did you find")) return Result.cmd("places");
+        Matcher rd = Pattern.compile("\\b(?:raid|clear out|clear|loot|attack) (?:the |a |that |nearest )?([a-z ]+?)$").matcher(t.trim());
+        if (rd.find() && rd.group(1).matches(".*(fortress|bastion|temple|outpost|mansion|monument|end city|pyramid|hut|igloo|shipwreck|ancient city|stronghold).*")) {
+            return Result.cmd("raid " + rd.group(1).trim());
+        }
+        Matcher tr = Pattern.compile("\\b(?:trade|buy|get) (?:me )?(?:(\\d+) )?(?:a |an |some )?([a-z ]+?) (?:from|with) (?:a |the )?(?:villagers?|trader)\\b").matcher(t);
+        if (tr.find()) return Result.cmd("trade " + (tr.group(1) == null ? "" : tr.group(1) + " ") + tr.group(2).trim());
+        Matcher tr2 = Pattern.compile("\\btrade for (?:(\\d+) )?(?:a |an |some )?([a-z ]+)$").matcher(t.trim());
+        if (tr2.find()) return Result.cmd("trade " + (tr2.group(1) == null ? "" : tr2.group(1) + " ") + tr2.group(2).trim());
+        if (has(t, "what can i buy", "villager trades", "what are they selling")) return Result.cmd("trade");
         Matcher pv = Pattern.compile("\\b(?:preview|show me where|show me how) (?:the |a |my )?(.+?)(?: would go| will go| goes)?$").matcher(t.trim());
         if (pv.find() && !t.contains("problem")) return Result.cmd("preview \"" + pv.group(1).trim() + "\"");
         if (has(t, "confirm", "build it", "looks good build", "go ahead and build")) return Result.cmd("confirm");

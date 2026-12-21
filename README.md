@@ -259,6 +259,19 @@ loaded) and the nearest place to dig it up. Fetching, gathering and building tel
 
 
 
+
+### Scouting, raids, villager trading, custom skins
+
+- **Scouting:** "scout" (`/bot scout [blocks]`) finds the nearest village, temples, outpost, mansion, monument, stronghold,
+  ancient city... (or fortress and bastion in the Nether, end city in the End) and remembers them (`/bot places`).
+- **Raids:** "raid the fortress" (`/bot raid <place>`): it finds the nearest one, teleports in, clears out the monsters,
+  empties the loot chests, comes home and puts the loot in your chests. It retreats if it gets badly hurt (upgrade its armor
+  first for the tough ones). Nether/End places: be in that dimension with it first.
+- **Trading:** "trade for mending" / "buy 3 bread from the villagers" (`/bot trade [count] <item or enchantment>`). It finds a
+  villager selling it, gets the emeralds (and anything else the trade costs) and trades. `/bot trade` lists the trades nearby.
+- **Custom skins:** "look like Notch" / "look like me" (`/bot skin player <name>`) wears any player's skin; or put a 64x64
+  skin PNG in `config/builderbot/skins/` and use `/bot skin file <name>` (friends need the file too to see that one).
+
 ### Looks, hologram preview, voice
 
 - **Robot model:** a robot body with an antenna and a glowing tip. **Skins:** classic, copper, iron (armor level 1),

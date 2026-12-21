@@ -46,8 +46,21 @@ public final class ClientSetup {
         }
 
         @Override
+        public void render(BuilderBotEntity entity, float yaw, float partial, com.mojang.blaze3d.vertex.PoseStack pose,
+                           net.minecraft.client.renderer.MultiBufferSource buffers, int light) {
+            boolean custom = entity.getSkin() != null && entity.getSkin().contains(":");
+            var head = getModel().head;
+            if (head.hasChild("antenna")) { head.getChild("antenna").visible = !custom; head.getChild("antenna_tip").visible = !custom; }
+            super.render(entity, yaw, partial, pose, buffers, light);
+        }
+
+        @Override
         public ResourceLocation getTextureLocation(BuilderBotEntity entity) {
             String s = entity.getSkin();
+            if (s != null && s.contains(":")) { // a player's skin, or your own PNG
+                ResourceLocation custom = CustomSkins.texture(s);
+                return custom != null ? custom : TEXTURE;
+            }
             if (s == null || s.isEmpty() || s.equals("classic")) return TEXTURE;
             return SKINS.computeIfAbsent(s, k -> new ResourceLocation(BuilderBotMod.MODID, "textures/entity/robot_" + k + ".png"));
         }

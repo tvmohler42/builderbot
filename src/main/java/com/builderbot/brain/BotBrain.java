@@ -544,6 +544,15 @@ public class BotBrain {
         return true;
     }
 
+    /** Go after this one (raids). Returns true if it was beaten. */
+    public boolean attack(net.minecraft.world.entity.LivingEntity e) {
+        if (!fightable(e)) return false;
+        foe = e;
+        chaseTicks = 0;
+        foeCheck = 20;
+        return !e.isAlive();
+    }
+
     @Nullable
     private net.minecraft.world.entity.LivingEntity pickFoe() {
         net.minecraft.world.entity.LivingEntity hurtBy = bot.getLastHurtByMob();

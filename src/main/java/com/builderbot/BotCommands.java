@@ -184,6 +184,33 @@ public final class BotCommands {
                     bot.heal(bot.getMaxHealth());
                     bot.botBrain().teleportHome();
                 })))
+                .then(Commands.literal("scout")
+                        .executes(c -> withBot(c, (bot, p) -> bot.botBrain().start(new com.builderbot.brain.ScoutTask(40), p)))
+                        .then(Commands.argument("blocks", IntegerArgumentType.integer(64, 3000))
+                                .executes(c -> withBot(c, (bot, p) -> bot.botBrain().start(new com.builderbot.brain.ScoutTask(IntegerArgumentType.getInteger(c, "blocks") / 16), p)))))
+                .then(Commands.literal("places").executes(c -> withBot(c, (bot, p) -> bot.botBrain().say(bot.getPlaces().isEmpty()
+                        ? "I haven't scouted anything yet. Say \"scout\"."
+                        : "Places I know: " + bot.getPlaces().entrySet().stream().map(e -> e.getKey() + " (" + com.builderbot.brain.Places.direction(bot.blockPosition(), e.getValue())
+                        + ", at " + e.getValue().getX() + " " + e.getValue().getZ() + ")").collect(java.util.stream.Collectors.joining("; ")) + "."))))
+                .then(Commands.literal("raid").then(Commands.argument("place", StringArgumentType.greedyString())
+                        .executes(c -> withBot(c, (bot, p) -> {
+                            String q = com.builderbot.brain.Places.match(StringArgumentType.getString(c, "place"));
+                            if (q == null) { bot.botBrain().say("I don't know that place. Try fortress, bastion, desert temple, jungle temple, pillager outpost, woodland mansion, ocean monument, end city..."); return; }
+                            bot.botBrain().start(new com.builderbot.brain.RaidTask(q), p);
+                        }))))
+                .then(Commands.literal("trade")
+                        .executes(c -> withBot(c, (bot, p) -> {
+                            var t = com.builderbot.brain.TradeTask.nearbyTrades(bot.botBrain());
+                            bot.botBrain().say(t.isEmpty() ? "There are no villagers near me to trade with." : "Trades near me: " + String.join("; ", t) + ".");
+                        }))
+                        .then(Commands.argument("what", StringArgumentType.greedyString())
+                                .executes(c -> withBot(c, (bot, p) -> {
+                                    String w = StringArgumentType.getString(c, "what");
+                                    int times = 1;
+                                    java.util.regex.Matcher mm = java.util.regex.Pattern.compile("^(\\d+)\\s+(.+)$").matcher(w);
+                                    if (mm.find()) { times = Integer.parseInt(mm.group(1)); w = mm.group(2); }
+                                    bot.botBrain().start(new com.builderbot.brain.TradeTask(w, times), p);
+                                }))))
                 .then(Commands.literal("preview")
                         .then(Commands.literal("cancel").executes(c -> withBot(c, (bot, p) -> { bot.botBrain().cancelPreview(); bot.botBrain().say("Preview cleared."); })))
                         .then(Commands.literal("rotate").executes(c -> withBot(c, (bot, p) -> {
@@ -207,6 +234,20 @@ public final class BotCommands {
                             }
                             bot.botBrain().say(sb + "I'm wearing " + bot.getSkin() + ". Say \"skin <name>\".");
                         }))
+                        .then(Commands.literal("player").then(Commands.argument("player", StringArgumentType.word())
+                                .suggests((ctx2, sb) -> SharedSuggestionProvider.suggest(ctx2.getSource().getOnlinePlayerNames(), sb))
+                                .executes(c -> withBot(c, (bot, p) -> {
+                                    String who = StringArgumentType.getString(c, "player");
+                                    bot.setSkin("player:" + who);
+                                    bot.botBrain().say("Now I look like " + who + "! (Their skin loads in a second.)");
+                                }))))
+                        .then(Commands.literal("file").then(Commands.argument("file", StringArgumentType.word())
+                                .executes(c -> withBot(c, (bot, p) -> {
+                                    String f = StringArgumentType.getString(c, "file").replaceAll("(?i)\\.png$", "");
+                                    bot.setSkin("file:" + f);
+                                    bot.botBrain().say("Wearing your skin '" + f + "'. It's read from config/builderbot/skins/" + f
+                                            + ".png on each player's computer, so friends need that file too to see it (or use \"skin player <name>\").");
+                                }))))
                         .then(Commands.argument("name", StringArgumentType.word())
                                 .suggests((ctx2, sb) -> SharedSuggestionProvider.suggest(BuilderBotEntity.SKINS, sb))
                                 .executes(c -> withBot(c, (bot, p) -> {

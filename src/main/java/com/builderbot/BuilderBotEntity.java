@@ -261,6 +261,8 @@ public class BuilderBotEntity extends PathfinderMob {
     /** Creative: takes what it needs from the creative menu. Survival (default): mines, crafts and collects everything. */
     private boolean creativeMode;
     // things you told it to remember, your safety rules, the job queue, history, stats, and explosion damage to fix
+    private final Map<String, BlockPos> places = new LinkedHashMap<>(); // structures it scouted
+    public Map<String, BlockPos> getPlaces() { return places; }
     private final List<String> notes = new ArrayList<>();
     public List<String> getNotes() { return notes; }
     private final Map<net.minecraft.world.item.Item, Integer> reserved = new LinkedHashMap<>(); // never go below this many (-1 = never use)
@@ -605,6 +607,9 @@ public class BuilderBotEntity extends PathfinderMob {
         tag.putString("BiggestBuild", biggestBuild);
         tag.putString("Personality", personality);
         tag.putString("Skin", getSkin());
+        CompoundTag pl = new CompoundTag();
+        places.forEach((k, v) -> pl.putLong(k, v.asLong()));
+        tag.put("Places", pl);
         ListTag repairList = new ListTag();
         repairs.forEach((rp, rs) -> {
             CompoundTag r = new CompoundTag();
@@ -677,6 +682,9 @@ public class BuilderBotEntity extends PathfinderMob {
         biggestBuild = tag.getString("BiggestBuild");
         if (tag.contains("Personality")) personality = tag.getString("Personality");
         if (tag.contains("Skin")) setSkin(tag.getString("Skin"));
+        places.clear();
+        CompoundTag pl = tag.getCompound("Places");
+        for (String k : pl.getAllKeys()) places.put(k, BlockPos.of(pl.getLong(k)));
         repairs.clear();
         for (Tag t : tag.getList("Repairs", Tag.TAG_COMPOUND)) {
             CompoundTag r = (CompoundTag) t;
