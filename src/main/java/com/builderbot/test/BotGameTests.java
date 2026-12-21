@@ -462,6 +462,9 @@ public class BotGameTests {
         var helper = h.spawn(BuilderBotMod.BOT.get(), at(18, 0, 18));
         give(lead, Items.COBBLESTONE, 128); give(helper, Items.COBBLESTONE, 128);
         var pl = slab(h, 6, 6, 8, 8, 2); // 128 blocks
+        java.util.Map<String, Integer> before = new java.util.TreeMap<>();
+        for (var x : pl) before.merge(h.getLevel().getBlockState(x.pos()).getBlock().toString() + "@y" + (x.pos().getY() - h.absolutePos(at(0, 0, 0)).getY()), 1, Integer::sum);
+        if (before.keySet().stream().anyMatch(k -> !k.contains("air"))) { h.fail("build spots weren't empty at the start: " + before); return; }
         lead.botBrain().start(new BuildTask("crew test", pl, lead.botBrain()), (UUID) null);
         helper.botBrain().start(new com.builderbot.brain.HelpTask(lead), (UUID) null);
         h.succeedWhen(() -> {
