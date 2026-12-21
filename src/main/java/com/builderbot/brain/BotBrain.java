@@ -110,6 +110,17 @@ public class BotBrain {
 
     public boolean hasPausedJob() { return !paused.isEmpty(); }
 
+    /** The job it's doing right now (the bottom of its task stack), or null if idle. */
+    @Nullable
+    public Task currentJob() { return stack.peekLast(); }
+
+    /** The item it's trying to get right now (the deepest "get N of X" step), for a helper to chip in. */
+    @Nullable
+    public ObtainTask currentObtain() {
+        for (Task t : stack) if (t instanceof ObtainTask o) return o;
+        return null;
+    }
+
     /** What a plain "continue" would pick up. */
     public String pausedJob() {
         PausedJob j = pick(null);
@@ -766,6 +777,16 @@ public class BotBrain {
         Map.Entry<BlockPos, String> e = new java.util.ArrayList<>(s.entrySet()).get(showIdx % s.size());
         showIdx++;
         return e;
+    }
+
+    /** Teleport next to another entity (e.g. the bot it's helping), even in another dimension. */
+    public void teleportToPlayerLike(net.minecraft.world.entity.Entity e) {
+        if (e.level() != level() && e.level() instanceof ServerLevel sl) {
+            bot.getNavigation().stop();
+            bot.changeDimension(sl, new HopTeleporter(net.minecraft.world.phys.Vec3.atBottomCenterOf(e.blockPosition())));
+            return;
+        }
+        if (!teleportNear(e.blockPosition())) bot.teleportTo(e.getX(), e.getY(), e.getZ());
     }
 
     /** Teleport right next to a player, even in another dimension. */

@@ -202,6 +202,10 @@ public final class VoiceParser {
             return Result.cmd("help");
         }
         if (has(t, "stop", "cancel", "never mind", "nevermind", "quit it")) return Result.cmd("stop");
+        Matcher hm = Pattern.compile("\\b(?:go )?(?:help|assist|work with|team up with)(?: out)? ([a-z0-9_]+)(?:'?s)?(?: bot| robot)?\\b").matcher(t);
+        if (hm.find() && !Set.of("me", "us", "out", "with", "please", "him", "her", "them", "my", "the").contains(hm.group(1))) {
+            return Result.cmd("assist " + hm.group(1));
+        }
         Matcher cont = Pattern.compile("\\b(?:continue|resume|finish|get back to|go back to|carry on)(?: with| on| working on| building| making)?(?: the| my| that)? ([a-z0-9 ]+)").matcher(t.trim());
         if (cont.find()) {
             String what = cont.group(1).replaceAll("\\b(please|now|for me|going|it)\\b", "").trim();

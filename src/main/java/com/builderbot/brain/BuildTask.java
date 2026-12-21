@@ -40,6 +40,28 @@ public class BuildTask extends Task {
 
     private final String name;
     private final List<Placement> order;
+
+    /** Who's working on which block, shared by every bot on this build so they never do the same block. */
+    private record Claim(java.util.UUID who, long time) {}
+    private final Map<BlockPos, Claim> claims;
+    private final boolean helper;
+
+    /** Another bot joining this build: same blocks, same claims, so they split the work. */
+    public BuildTask helperCopy() { return new BuildTask(this); }
+
+    private BuildTask(BuildTask lead) {
+        this.name = lead.name;
+        this.order = lead.order;
+        this.claims = lead.claims;
+        this.helper = true;
+    }
+
+    public String name() { return name; }
+
+    private boolean claimedByOther(BotBrain b, Placement p) {
+        Claim c = claims.get(p.pos());
+        return c != null && !c.who().equals(b.bot.getUUID()) && b.level().getGameTime() - c.time() < 1200;
+    }
     private final Set<Item> skipped = new HashSet<>();
 
     private int phase = 0; // 0 = materials, 1 = place
@@ -66,6 +88,8 @@ public class BuildTask extends Task {
                 .thenComparingInt(p -> (p.pos().getX() & 1) == 0 ? p.pos().getZ() : -p.pos().getZ()));
         this.order = new ArrayList<>(clears);
         this.order.addAll(places);
+        this.claims = new java.util.concurrent.ConcurrentHashMap<>();
+        this.helper = false;
     }
 
     @Override
@@ -114,7 +138,7 @@ public class BuildTask extends Task {
             Placement p = order.get(i);
             if (p.state().isAir() || isFreeHalf(p.state())) continue;
             Item it = itemFor(b, p);
-            if (it == Items.AIR || skipped.contains(it) || isDone(b, p)) continue;
+            if (it == Items.AIR || skipped.contains(it) || isDone(b, p) || claimedByOther(b, p)) continue;
             if (++looked > WINDOW && !b.bot.isCreativeMode()) break; // just the next few blocks
             int prev = bill.getOrDefault(it, 0);
             int max = new ItemStack(it).getMaxStackSize();
@@ -135,8 +159,12 @@ public class BuildTask extends Task {
         int guard = 0;
         while (idx < order.size() && guard++ < 1024) {
             Placement p = order.get(idx);
-            if (isDone(b, p) || shouldSkip(b, p)) { idx++; continue; }
+            if (isDone(b, p) || shouldSkip(b, p) || claimedByOther(b, p)) { idx++; continue; }
             break;
+        }
+        if (idx >= order.size() && helper) {
+            b.say("Done helping build " + name + " (" + placed + " blocks placed by me).");
+            return Status.DONE;
         }
         if (idx >= order.size() && !skipped.isEmpty() && !retriedSkipped) {
             retriedSkipped = true; // one more go at anything skipped (things may have changed, or the AI can help now)
@@ -156,6 +184,7 @@ public class BuildTask extends Task {
 
         Placement p = order.get(idx);
         BlockState cur = b.level().getBlockState(p.pos());
+        claims.put(p.pos(), new Claim(b.bot.getUUID(), b.level().getGameTime())); // mine: other bots take the next ones
 
         int a = b.approach(p.pos(), 5.0);
         if (a == BotBrain.MOVING) return Status.RUNNING;

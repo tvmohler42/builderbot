@@ -254,6 +254,14 @@ loaded) and the nearest place to dig it up. Fetching, gathering and building tel
 
 
 
+
+### Teamwork
+
+Say "help Stan" or "help Hegadergin's bot" (`/bot help <bot or owner name>`) and your bot joins that bot's job:
+on a build both bots place blocks at once, splitting the work so they never do the same block; when it's gathering,
+mining or crafting, the helper gets half of what it still needs and hands it over. It keeps helping until the other bot
+is done. Have several bots? Tell each of them "help Stan" and they all pile on.
+
 ### Stop, then continue
 
 Interrupt it any time ("stop", "come here", "bring me food", another job) and it remembers what it was doing; it keeps

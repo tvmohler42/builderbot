@@ -11,6 +11,7 @@ import java.util.Set;
 public class ObtainTask extends Task {
     public final Item item;
     private final int target;
+    public int target() { return target; }
 
     private int phase = 0; // 0 = check chests, 1 = pick a method, 2 = waiting on that method
     private final Set<BlockPos> chestsTried = new HashSet<>();

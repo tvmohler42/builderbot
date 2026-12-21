@@ -259,7 +259,10 @@ public final class BotCommands {
                 .then(Commands.literal("help").executes(c -> {
                     for (String line : GuideBook.HELP) c.getSource().sendSuccess(() -> BotBrain.tagged("Help", line), false);
                     return 1;
-                }))
+                }).then(Commands.argument("who", StringArgumentType.greedyString())
+                        .executes(c -> withBot(c, (bot, p) -> assist(bot, p, StringArgumentType.getString(c, "who"))))))
+                .then(Commands.literal("assist").then(Commands.argument("who", StringArgumentType.greedyString())
+                        .executes(c -> withBot(c, (bot, p) -> assist(bot, p, StringArgumentType.getString(c, "who"))))))
                 .then(Commands.literal("guide").executes(c -> {
                     ServerPlayer p = c.getSource().getPlayerOrException();
                     ItemStack book = GuideBook.create();
@@ -873,6 +876,36 @@ public final class BotCommands {
         var jobs = bot.botBrain().pausedJobs();
         bot.botBrain().say(jobs.isEmpty() ? "There's nothing to get back to. What should I do?"
                 : "I'm not sure which one you mean. Unfinished: " + String.join("; ", jobs) + ".");
+    }
+
+    /** "help Stan" or "help Hegadergin's bot": find that bot (by its name, or its owner's name) and join its job. */
+    private static void assist(BuilderBotEntity bot, ServerPlayer p, String who) {
+        String q = who.toLowerCase().replaceAll("'s?\\b", "").replaceAll("\\b(bot|robot|the|with|his|her|their|job|task)\\b", "").trim();
+        if (q.isEmpty()) { bot.botBrain().say("Which bot should I help? Say its name, or its owner's name."); return; }
+        BuilderBotEntity best = null;
+        double bestD = Double.MAX_VALUE;
+        for (net.minecraft.server.level.ServerLevel l : p.server.getAllLevels()) {
+            for (net.minecraft.world.entity.Entity e : l.getAllEntities()) {
+                if (!(e instanceof BuilderBotEntity other) || other == bot || !other.isAlive()) continue;
+                String name = other.getName().getString().toLowerCase();
+                java.util.UUID owner = other.getOwner();
+                String ownerName = "";
+                if (owner != null) {
+                    ServerPlayer op = p.server.getPlayerList().getPlayer(owner);
+                    if (op != null) ownerName = op.getGameProfile().getName().toLowerCase();
+                    else ownerName = p.server.getProfileCache().get(owner).map(gp -> gp.getName().toLowerCase()).orElse("");
+                }
+                if (!(name.equals(q) || name.startsWith(q) || ownerName.equals(q) || ownerName.startsWith(q))) continue;
+                double d = other.level() == bot.level() ? other.distanceToSqr(bot) : 1e12;
+                if (d < bestD) { bestD = d; best = other; }
+            }
+        }
+        if (best == null) { bot.botBrain().say("I can't find a bot called " + who + " (or one belonging to " + who + ")."); return; }
+        if (best.botBrain().currentJob() == null) {
+            bot.botBrain().say(best.getName().getString() + " isn't doing anything right now. Give it a job and I'll pitch in.");
+            return;
+        }
+        bot.botBrain().start(new com.builderbot.brain.HelpTask(best), p);
     }
 
     private static void supply(BuilderBotEntity bot, ServerPlayer p, @org.jetbrains.annotations.Nullable String name) {
