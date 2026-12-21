@@ -213,6 +213,12 @@ public final class VoiceParser {
         }
         Matcher sk2 = Pattern.compile("\\blook like ([a-z0-9_]{3,16})$").matcher(t.trim());
         if (sk2.find() && !Set.of("me", "you", "a robot").contains(sk2.group(1))) return Result.cmd("skin player " + sk2.group(1));
+        Matcher cw = Pattern.compile("^ ?(?:all of you|everyone|all bots|crew|team|all you bots)[, ]+(.{3,})$").matcher(t.trim());
+        if (cw.find()) {
+            Result inner = parse(cw.group(1));
+            if (inner.command() != null) return Result.cmd("crew " + inner.command());
+        }
+        if (has(t, "self test", "selftest", "check yourself", "run a test", "diagnose yourself")) return Result.cmd("selftest");
         if (has(t, "scout", "look around for", "find structures", "explore the area")) return Result.cmd("scout");
         if (has(t, "places you know", "what have you found", "what did you find")) return Result.cmd("places");
         Matcher rd = Pattern.compile("\\b(?:raid|clear out|clear|loot|attack) (?:the |a |that |nearest )?([a-z ]+?)$").matcher(t.trim());

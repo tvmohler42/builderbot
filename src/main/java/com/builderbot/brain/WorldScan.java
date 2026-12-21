@@ -108,12 +108,33 @@ public class WorldScan {
     public static boolean isNaturalTerrain(BlockState st) {
         if (isNatural(st)) return true;
         if (st.hasBlockEntity()) return false;
+        if (moddedStone(st)) return true;
         return st.is(Tags.Blocks.STONE) || st.is(Tags.Blocks.NETHERRACK) || st.is(Tags.Blocks.END_STONES)
                 || st.is(BlockTags.TERRACOTTA) || st.is(Blocks.SANDSTONE) || st.is(Blocks.RED_SANDSTONE)
                 || st.is(Blocks.CALCITE) || st.is(Blocks.TUFF) || st.is(Blocks.DRIPSTONE_BLOCK) || st.is(Blocks.SMOOTH_BASALT)
                 || st.is(Blocks.MAGMA_BLOCK) || st.is(Blocks.SOUL_SAND) || st.is(Blocks.SOUL_SOIL) || st.is(Blocks.MOSS_BLOCK)
                 || st.is(Blocks.MUD) || st.is(Blocks.SNOW_BLOCK) || st.is(Blocks.ICE) || st.is(Blocks.PACKED_ICE)
                 || st.is(Blocks.AMETHYST_BLOCK) || st.is(Blocks.COBWEB) || st.is(Blocks.BEDROCK);
+    }
+
+    /**
+     * Other mods' natural stone (Create's limestone, scoria, crimsite, asurine, ochrum, veridium; marble, slate...):
+     * judged by name, so polished/brick/cut building versions still count as built.
+     */
+    private static final java.util.Map<net.minecraft.world.level.block.Block, Boolean> MODDED = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static boolean moddedStone(BlockState st) {
+        return MODDED.computeIfAbsent(st.getBlock(), bl -> {
+            var id = net.minecraftforge.registries.ForgeRegistries.BLOCKS.getKey(bl);
+            if (id == null || id.getNamespace().equals("minecraft")) return false;
+            String p = id.getPath();
+            if (p.matches(".*(brick|polished|smooth|cut_|chiseled|tile|pillar|slab|stairs|wall|lamp|layered|paved|pressure|button|fence|door|glass|planks|_block_of|block_of_).*")) return false;
+            if (p.endsWith("_ore") || p.contains("_ore_") || p.startsWith("raw_")) return true;
+            return p.matches("(cobbled_)?(limestone|scoria|scorchia|crimsite|asurine|ochrum|veridium|marble|slate|basalt|tuff|calcite|deepslate|granite|diorite|andesite|"
+                    + "jasper|shale|gabbro|blueschist|greenschist|travertine|chalk|mud_stone|mudstone|soapstone|gneiss|schist|limestone_rock|dacite|rhyolite|"
+                    + "conglomerate|dolomite|sandstone|red_sandstone|stone|rock|dirt|gravel|sand|clay|silt|loam|permafrost|ash|cinder)([a-z_]*)?")
+                    && !p.contains("_bricks") && !p.contains("polished");
+        });
     }
 
     /** Something a player most likely put there (planks, glass, crops, chests, doors...). */

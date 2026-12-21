@@ -184,6 +184,51 @@ public final class BotCommands {
                     bot.heal(bot.getMaxHealth());
                     bot.botBrain().teleportHome();
                 })))
+                // ---- crews: all your bots on one job
+                .then(Commands.literal("crew").then(Commands.argument("command", StringArgumentType.greedyString())
+                        .executes(c -> withBot(c, (bot, p) -> crew(bot, p, StringArgumentType.getString(c, "command"))))))
+                // ---- bot shop
+                .then(Commands.literal("sell")
+                        .then(Commands.literal("stop").executes(c -> withBot(c, (bot, p) -> { bot.getShop().clear(); bot.botBrain().say("Shop closed."); })))
+                        .then(Commands.argument("item", ItemArgument.item(ctx)).then(Commands.argument("count", IntegerArgumentType.integer(1, 4096))
+                                .then(Commands.literal("for").then(Commands.argument("priceCount", IntegerArgumentType.integer(1, 4096))
+                                        .then(Commands.argument("price", ItemArgument.item(ctx)).executes(c -> withBot(c, (bot, p) -> {
+                                            if (!bot.isOwner(p)) { bot.botBrain().say("Only my owner can open my shop."); return; }
+                                            Item it = ItemArgument.getItem(c, "item").getItem();
+                                            Item pr = ItemArgument.getItem(c, "price").getItem();
+                                            int n = IntegerArgumentType.getInteger(c, "count"), pc = IntegerArgumentType.getInteger(c, "priceCount");
+                                            bot.getShop().removeIf(l -> l.item() == it);
+                                            bot.getShop().add(new BuilderBotEntity.Listing(it, n, pr, pc));
+                                            bot.botBrain().say("Selling " + n + " " + BotBrain.name(it) + " for " + pc + " " + BotBrain.name(pr)
+                                                    + ". I sell from my own inventory (I have " + bot.botBrain().count(it) + "). Other players' bots can say \"buy from "
+                                                    + bot.getName().getString() + "\".");
+                                        }))))))))
+                .then(Commands.literal("shop")
+                        .executes(c -> withBot(c, (bot, p) -> bot.botBrain().say(shopText(bot))))
+                        .then(Commands.argument("bot", StringArgumentType.greedyString()).executes(c -> withBot(c, (bot, p) -> {
+                            BuilderBotEntity other = findBot(bot, p, StringArgumentType.getString(c, "bot"));
+                            bot.botBrain().say(other == null ? "I can't find that bot." : shopText(other));
+                        }))))
+                .then(Commands.literal("buy").then(Commands.argument("bot", StringArgumentType.word())
+                        .then(Commands.argument("item", ItemArgument.item(ctx))
+                                .executes(c -> withBot(c, (bot, p) -> buy(bot, p, StringArgumentType.getString(c, "bot"), ItemArgument.getItem(c, "item").getItem(), 1)))
+                                .then(Commands.argument("times", IntegerArgumentType.integer(1, 64))
+                                        .executes(c -> withBot(c, (bot, p) -> buy(bot, p, StringArgumentType.getString(c, "bot"), ItemArgument.getItem(c, "item").getItem(),
+                                                IntegerArgumentType.getInteger(c, "times"))))))))
+                // ---- schematics from the internet, and a self-check
+                .then(Commands.literal("download").then(Commands.argument("url", StringArgumentType.string())
+                        .executes(c -> withBot(c, (bot, p) -> download(bot, p, StringArgumentType.getString(c, "url"), null)))
+                        .then(Commands.argument("name", StringArgumentType.word())
+                                .executes(c -> withBot(c, (bot, p) -> download(bot, p, StringArgumentType.getString(c, "url"), StringArgumentType.getString(c, "name")))))))
+                .then(Commands.literal("search").then(Commands.argument("words", StringArgumentType.greedyString())
+                        .executes(c -> withBot(c, (bot, p) -> {
+                            String q = StringArgumentType.getString(c, "words");
+                            String url = "https://createmod.com/search?q=" + java.net.URLEncoder.encode(q, java.nio.charset.StandardCharsets.UTF_8);
+                            p.sendSystemMessage(Component.literal("[" + bot.getName().getString() + "] Click to find \"" + q + "\" schematics on createmod.com, then copy the download link and say /bot download <link>")
+                                    .withStyle(s -> s.withColor(net.minecraft.ChatFormatting.AQUA).withUnderlined(true)
+                                            .withClickEvent(new net.minecraft.network.chat.ClickEvent(net.minecraft.network.chat.ClickEvent.Action.OPEN_URL, url))));
+                        }))))
+                .then(Commands.literal("selftest").executes(c -> withBot(c, (bot, p) -> selftest(bot, p))))
                 .then(Commands.literal("scout")
                         .executes(c -> withBot(c, (bot, p) -> bot.botBrain().start(new com.builderbot.brain.ScoutTask(40), p)))
                         .then(Commands.argument("blocks", IntegerArgumentType.integer(64, 3000))
@@ -1167,6 +1212,113 @@ public final class BotCommands {
         long solid = pl.stream().filter(x -> !x.state().isAir()).count();
         brain.say("Here's a preview of " + label + " (" + solid + " blocks, turned " + degrees + " degrees): the glowing box and green dots show where it goes. "
                 + "Say \"confirm\" to build it, \"rotate\" to turn it, or look somewhere else and preview again.");
+    }
+
+    /** Every bot you own: the one you're talking to does the job, the rest help it. */
+    private static void crew(BuilderBotEntity lead, ServerPlayer p, String cmd) {
+        cmd = cmd.replaceFirst("^/?bot ", "");
+        java.util.UUID prev = REMOTE_TARGET.get();
+        REMOTE_TARGET.set(lead.getUUID());
+        try { p.getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "bot " + cmd); }
+        finally { REMOTE_TARGET.set(prev); }
+        String first = cmd.split(" ")[0];
+        boolean everyone = java.util.Set.of("stop", "come", "tp", "recall", "continue").contains(first);
+        int n = 0;
+        for (net.minecraft.server.level.ServerLevel l : p.server.getAllLevels()) {
+            for (net.minecraft.world.entity.Entity e : l.getAllEntities()) {
+                if (!(e instanceof BuilderBotEntity other) || other == lead || !other.isOwner(p) || !other.isAlive()) continue;
+                n++;
+                if (everyone) {
+                    REMOTE_TARGET.set(other.getUUID());
+                    try { p.getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "bot " + cmd); }
+                    finally { REMOTE_TARGET.set(prev); }
+                } else {
+                    other.botBrain().start(new com.builderbot.brain.HelpTask(lead), p);
+                }
+            }
+        }
+        if (n > 0 && !everyone) lead.botBrain().say("Crew of " + (n + 1) + " on it: I'm leading, the others are helping me.");
+    }
+
+    private static String shopText(BuilderBotEntity bot) {
+        if (bot.getShop().isEmpty()) return bot.getName().getString() + " isn't selling anything.";
+        return bot.getName().getString() + " sells: " + bot.getShop().stream().map(l -> l.count() + " " + BotBrain.name(l.item()) + " for " + l.priceCount() + " "
+                + BotBrain.name(l.price()) + " (" + bot.botBrain().count(l.item()) / Math.max(1, l.count()) + " left)").collect(java.util.stream.Collectors.joining("; ")) + ".";
+    }
+
+    @org.jetbrains.annotations.Nullable
+    private static BuilderBotEntity findBot(BuilderBotEntity me, ServerPlayer p, String who) {
+        String q = who.toLowerCase().replaceAll("'s?\\b", "").replaceAll("\\b(bot|robot|the|from)\\b", "").trim();
+        for (net.minecraft.server.level.ServerLevel l : p.server.getAllLevels()) {
+            for (net.minecraft.world.entity.Entity e : l.getAllEntities()) {
+                if (!(e instanceof BuilderBotEntity o) || o == me) continue;
+                String n = o.getName().getString().toLowerCase();
+                java.util.UUID ow = o.getOwner();
+                String on = ow == null ? "" : p.server.getProfileCache().get(ow).map(gp -> gp.getName().toLowerCase()).orElse("");
+                if (n.startsWith(q) || on.startsWith(q)) return o;
+            }
+        }
+        return null;
+    }
+
+    private static void buy(BuilderBotEntity bot, ServerPlayer p, String who, Item item, int times) {
+        BuilderBotEntity seller = findBot(bot, p, who);
+        if (seller == null) { bot.botBrain().say("I can't find a bot called " + who + "."); return; }
+        BuilderBotEntity.Listing li = seller.getShop().stream().filter(l -> l.item() == item).findFirst().orElse(null);
+        if (li == null) { bot.botBrain().say(shopText(seller)); return; }
+        bot.botBrain().start(new com.builderbot.brain.BuyTask(seller, li, times), p);
+    }
+
+    /** Download a .nbt schematic from a link into the schematics folder (checked so only real schematics are kept). */
+    private static void download(BuilderBotEntity bot, ServerPlayer p, String url, @org.jetbrains.annotations.Nullable String name) {
+        if (!url.startsWith("https://")) { bot.botBrain().say("I only download from https:// links."); return; }
+        String file = (name != null ? name : url.replaceAll("[?#].*$", "").replaceAll("^.*/", "")).replaceAll("(?i)\\.nbt$", "").replaceAll("[^A-Za-z0-9_\\-]", "_");
+        if (file.isBlank()) file = "download";
+        String finalFile = file;
+        bot.botBrain().say("Downloading " + finalFile + ".nbt...");
+        java.util.concurrent.CompletableFuture.runAsync(() -> {
+            String msg;
+            try {
+                var http = java.net.http.HttpClient.newBuilder().followRedirects(java.net.http.HttpClient.Redirect.NORMAL).connectTimeout(java.time.Duration.ofSeconds(15)).build();
+                var res = http.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(url)).timeout(java.time.Duration.ofSeconds(60)).GET().build(),
+                        java.net.http.HttpResponse.BodyHandlers.ofByteArray());
+                byte[] data = res.body();
+                if (res.statusCode() != 200) msg = "the site said " + res.statusCode() + ". Use the schematic's direct download link.";
+                else if (data.length > 8_000_000) msg = "that file is too big (over 8 MB).";
+                else {
+                    net.minecraft.nbt.CompoundTag t = net.minecraft.nbt.NbtIo.readCompressed(new java.io.ByteArrayInputStream(data));
+                    if (!t.contains("blocks") || !t.contains("palette")) msg = "that isn't a schematic (.nbt) file.";
+                    else {
+                        java.nio.file.Files.createDirectories(Schematics.root());
+                        java.nio.file.Files.write(Schematics.root().resolve(finalFile + ".nbt"), data);
+                        msg = null;
+                    }
+                }
+            } catch (Exception e) {
+                msg = "the download didn't work (" + e.getMessage() + "). Make sure it's the direct link to the .nbt file.";
+            }
+            String m = msg;
+            p.server.execute(() -> bot.botBrain().say(m == null ? "Got it! Saved as " + finalFile + ". Say \"preview " + finalFile + "\" or \"build " + finalFile + "\"."
+                    : "I couldn't download it: " + m));
+        });
+    }
+
+    /** Quick check of the things that most often go wrong, with what to fix. */
+    private static void selftest(BuilderBotEntity bot, ServerPlayer p) {
+        BotBrain b = bot.botBrain();
+        List<String> ok = new java.util.ArrayList<>(), bad = new java.util.ArrayList<>();
+        (bot.hasHome() ? ok : bad).add(bot.hasHome() ? "home is set" : "no home set (say \"set home\" in your base)");
+        int chests = com.builderbot.brain.Storage.containers(b).size();
+        (chests > 0 ? ok : bad).add(chests > 0 ? chests + " approved chests" : "no approved chests (say \"set home\" near your chests, or mark an area with the remote)");
+        boolean plan = !com.builderbot.brain.Planner.rank(b, net.minecraft.world.item.Items.STICK).isEmpty();
+        (plan ? ok : bad).add(plan ? "recipe planner works" : "the recipe planner can't even plan sticks (no trees or planks nearby?)");
+        int schem = Schematics.list().size();
+        ok.add(schem + " schematics in the folder");
+        ok.add(bot.getMachines().size() + " learned machines");
+        (com.builderbot.ai.AiBrain.enabled() ? ok : bad).add(com.builderbot.ai.AiBrain.enabled() ? "AI brain is on" : "AI brain is off (set the [ai] part of the config)");
+        ok.add("armor " + bot.getArmorLevel() + "/5, strength " + bot.getStrengthLevel() + "/5");
+        ok.add((bot.isCreativeMode() ? "creative" : "survival") + " mode");
+        b.say("Self-test. OK: " + String.join(", ", ok) + "." + (bad.isEmpty() ? " Everything looks good!" : " Needs attention: " + String.join("; ", bad) + "."));
     }
 
     private static void supply(BuilderBotEntity bot, ServerPlayer p, @org.jetbrains.annotations.Nullable String name) {

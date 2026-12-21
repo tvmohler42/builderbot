@@ -55,6 +55,8 @@ public class ExpeditionTask extends Task {
     private BlockPos startSpot;
     private BlockPos origin;       // where the bot was before teleporting to a cave
     private boolean teleported;
+    private int relocations;
+    private final java.util.List<BlockPos> triedCaves = new java.util.ArrayList<>();
     private Direction startDir;
     private int walkTicks;
 
@@ -255,8 +257,24 @@ public class ExpeditionTask extends Task {
 
     private void blocked(BotBrain b, BlockPos here) {
         digging = null;
+        if (turns >= 4 && relocations < 3 && BotConfig.ALLOW_TELEPORT.get() && phase != 3) { // try a different cave instead of giving up
+            BlockPos here = b.bot.blockPosition();
+            triedCaves.add(here);
+            BlockPos cave = findCave(b);
+            if (cave != null && triedCaves.stream().noneMatch(t -> t.closerThan(cave, 24))) {
+                relocations++;
+                turns = 0;
+                if (origin == null) { origin = here; teleported = true; }
+                b.bot.getNavigation().stop();
+                b.bot.teleportTo(cave.getX() + 0.5, cave.getY(), cave.getZ() + 0.5);
+                trail.clear();
+                trail.add(b.bot.blockPosition());
+                b.say("Blocked in here, so I'm trying another cave at " + cave.toShortString() + ".");
+                return;
+            }
+        }
         if (++turns > 4) {
-            endReason = "I hit rock I can't break in every direction";
+            endReason = "I'm boxed in by blocks I'm not allowed to dig (unbreakable rock, a structure, or something player-built, which I never dig through)";
             phase = 3;
             return;
         }
@@ -406,6 +424,8 @@ public class ExpeditionTask extends Task {
                 for (int y = Math.min(surface - 12, targetY + 48); y >= low; y -= 2) {
                     BlockPos p = new BlockPos(x, y, z);
                     if (!caveSpot(b, l, p)) continue;
+                    BlockPos pp = p;
+                    if (triedCaves.stream().anyMatch(t -> t.closerThan(pp, 24))) break; // already tried around here
                     hits++;
                     int score = oreScore(l, p) - Math.abs(y - targetY) / 3 - d / 24;
                     if (score > bestScore) { bestScore = score; best = p; }

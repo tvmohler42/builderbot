@@ -260,6 +260,21 @@ loaded) and the nearest place to dig it up. Fetching, gathering and building tel
 
 
 
+
+### Crews, bot shop, schematic downloads, self-test
+
+- **Crews:** "everyone, build iron farm" / `/bot crew <command>`: the bot you're talking to does the job and all your other
+  bots help it. "Everyone, come here" / "crew stop" / "crew recall" go to all of them.
+- **Bot shop:** `/bot sell minecraft:iron_ingot 16 for 1 minecraft:diamond` (owner only; sells from the bot's own inventory).
+  Others: `/bot shop <bot>` to see it, `/bot buy <bot> <item> [times]`: their bot gets the price, walks over and swaps
+  (both halves at once, so nothing is lost or doubled). `/bot sell stop` closes the shop.
+- **Schematics from the internet:** `/bot search iron farm` gives a clickable createmod.com search; copy a schematic's
+  direct download link and `/bot download <link> [name]`. Only real .nbt schematics (under 8 MB, https) are saved.
+- **Self-test:** "check yourself" (`/bot selftest`): home, chests, recipe planner, schematics, machines, AI brain, upgrades
+  and mode, with what to fix.
+- **Mining trips** now dig through other mods' natural stone (Create's limestone, scoria, crimsite...), and if it gets boxed
+  in it tries up to 3 other caves before giving up.
+
 ### Scouting, raids, villager trading, custom skins
 
 - **Scouting:** "scout" (`/bot scout [blocks]`) finds the nearest village, temples, outpost, mansion, monument, stronghold,

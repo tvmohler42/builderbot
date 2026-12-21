@@ -261,6 +261,11 @@ public class BuilderBotEntity extends PathfinderMob {
     /** Creative: takes what it needs from the creative menu. Survival (default): mines, crafts and collects everything. */
     private boolean creativeMode;
     // things you told it to remember, your safety rules, the job queue, history, stats, and explosion damage to fix
+    /** Its shop: sells {@code count} of {@code item} for {@code priceCount} of {@code price}, from its own inventory. */
+    public record Listing(net.minecraft.world.item.Item item, int count, net.minecraft.world.item.Item price, int priceCount) {}
+    private final List<Listing> shop = new ArrayList<>();
+    public List<Listing> getShop() { return shop; }
+
     private final Map<String, BlockPos> places = new LinkedHashMap<>(); // structures it scouted
     public Map<String, BlockPos> getPlaces() { return places; }
     private final List<String> notes = new ArrayList<>();
@@ -607,6 +612,16 @@ public class BuilderBotEntity extends PathfinderMob {
         tag.putString("BiggestBuild", biggestBuild);
         tag.putString("Personality", personality);
         tag.putString("Skin", getSkin());
+        ListTag shopTag = new ListTag();
+        for (Listing li : shop) {
+            CompoundTag t = new CompoundTag();
+            t.putString("Item", net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(li.item()).toString());
+            t.putInt("Count", li.count());
+            t.putString("Price", net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(li.price()).toString());
+            t.putInt("PriceCount", li.priceCount());
+            shopTag.add(t);
+        }
+        tag.put("Shop", shopTag);
         CompoundTag placesTag = new CompoundTag();
         places.forEach((k, v) -> placesTag.putLong(k, v.asLong()));
         tag.put("Places", placesTag);
@@ -682,6 +697,13 @@ public class BuilderBotEntity extends PathfinderMob {
         biggestBuild = tag.getString("BiggestBuild");
         if (tag.contains("Personality")) personality = tag.getString("Personality");
         if (tag.contains("Skin")) setSkin(tag.getString("Skin"));
+        shop.clear();
+        for (Tag t : tag.getList("Shop", Tag.TAG_COMPOUND)) {
+            CompoundTag c = (CompoundTag) t;
+            var it = net.minecraft.core.registries.BuiltInRegistries.ITEM.get(net.minecraft.resources.ResourceLocation.tryParse(c.getString("Item")));
+            var pr = net.minecraft.core.registries.BuiltInRegistries.ITEM.get(net.minecraft.resources.ResourceLocation.tryParse(c.getString("Price")));
+            if (it != Items.AIR && pr != Items.AIR) shop.add(new Listing(it, c.getInt("Count"), pr, c.getInt("PriceCount")));
+        }
         places.clear();
         CompoundTag placesTag = tag.getCompound("Places");
         for (String k : placesTag.getAllKeys()) places.put(k, BlockPos.of(placesTag.getLong(k)));
