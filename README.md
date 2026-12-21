@@ -727,3 +727,11 @@ The bot also opens doors and gates and steps up blocks without jumping.
 - **Jobs in progress aren't saved.** A reload or knockout forgets the current job. Settings, farms, machines, chests, trust list and name are saved.
 - **Far-away bots:** your linked bot only responds while its area is loaded.
 - **Voice** needs a microphone Java can use (on macOS, allow microphone access).
+
+## Crews, batteries and long-range remote (9.9)
+
+**Named crews (per player).** `/bot crew create Builders`, then `/bot crew Builders add Sparky` (or `add all`) and `/bot crew Builders leader Sparky`. Send the crew a job with `/bot crew Builders build <schematic> [rotation]`: the leader builds and the rest help, splitting the blocks with no block placed twice. `/bot crew Builders status` shows one line per bot (job, what it's on right now, health, battery). `stop`, `come`, `recall`, `continue` go to every member; `remove`, `disband` and `/bot crew list` manage crews. If a member is knocked out or leaves, the others take over its blocks within 20 seconds. Crews are saved in `data/builderbot_crews.dat`, so `/bot crew Builders continue` works after a restart. `/bot crew <command>` without a crew name still means all your bots, as before.
+
+**Batteries (on by default).** Working uses power (idle bots use none). At 20% a bot pauses its job, goes to the nearest **Charging Dock** (within 512 blocks), fills up and goes back to the job. Craft the dock from copper ingot, redstone, copper ingot / iron ingot, furnace, iron ingot / 3 cobblestone. Power it with any Forge Energy cable or generator, or right-click it with coal, charcoal, redstone, blaze rods or lava. With no dock, hand the bot coal or redstone, and it also burns coal it's carrying. Bots from before 9.9 load fully charged. Server owners can tune or turn it off in the `energy` section of the config (`enabled = false` means unlimited power).
+
+**Remote from any distance.** Keep the remote anywhere in your inventory: `/bot come` (and any other command) reaches your bot at any distance, in any dimension, even if its chunks aren't loaded. The bot remembers where it is, so the mod loads its area for a moment, wakes it and runs the command. `come` always teleports over when you're more than 48 blocks away.

@@ -14,7 +14,7 @@ public final class GuideBook {
             "§6§lBuilder Bot\n§6§lGuide§r\n\n§8Everything your robot helper can do.§r\n\nSay things to it, or type §o/bot <command>§r.\n\n§8Turn the page for the contents →",
             "§6§lContents§r\n1 Getting started\n2 Talking to it\n3 The remote\n4 Survival mode\n5 Bodyguard\n6 Getting things\n7 Finding things\n8 Storage\n9 Inventory",
             "§6§lContents (2)§r\n10 Farms & food\n11 Building\n12 Area jobs\n13 Machines\n14 Repairs\n15 Trips & mining\n16 Jobs & lists\n17 Upgrades\n18 Cards",
-            "§6§lContents (3)§r\n19 Teamwork\n20 Bot shop\n21 Voice calls\n22 AI brain\n23 Looks & skins\n24 Knock-outs\n25 Settings\n26 Problems?",
+            "§6§lContents (3)§r\n19 Teamwork, crews, battery\n20 Bot shop\n21 Voice calls\n22 AI brain\n23 Looks & skins\n24 Knock-outs\n25 Settings\n26 Problems?",
             "§6§l1 Getting started§r\n§lCraft the bot:§r\n glass on top,\n iron blocks around\n a redstone block,\n a crafting table\n bottom middle.\n\nPlace it with the item. It's yours: only you (and friends you allow) can boss it.",
             "§6§lThe remote§r\n§lCraft:§r glass pane,\nredstone, iron ingot\n(top to bottom).\n\nRight-click the bot with it to link.\nRight-click the air to open its phone.",
             "§6§lFirst 3 things§r\n1. §o\"your name is Sparky\"§r\n\n2. Stand at your base:\n§o\"set home\"§r\n(it also starts using the chests near you)\n\n3. Read on, or say\n§o\"what should I do next\"§r",
@@ -71,6 +71,13 @@ public final class GuideBook {
             "§6§lCards (2)§r\n§lVoid§r pearl: deletes junk\n§lFeeder§r bread: feeds you\n§lSorter§r comparator: tidy inventory\n§lComposter§r composter: makes bone meal",
             "§6§lCards (3)§r\n§lRestock§r chest: refills your hotbar\n§lSpeed§r sugar: 30% faster\n§lBuilder§r bricks: builds 2x faster\n\n§o/bot cards remove <card>§r",
             "§6§l19 Teamwork§r\n§o/bot assist Hegadergin§r\nhelps another bot's job (shared builds go faster).\n\n§o/bot crew <command>§r\nall your bots on one job.",
+            "§6§lNamed crews§r\n§o/bot crew create Builders§r\n§o/bot crew Builders add Sparky§r\n(or §oadd all§r)\n§o/bot crew Builders leader Sparky§r\n\nCrews are yours alone.",
+            "§6§lCrew jobs§r\n§o/bot crew Builders build MTFull 0§r\nthe leader builds, the rest help.\n§o/bot crew Builders status§r\none line per bot.\n§ostop, come, continue§r work too.",
+            "§6§lLost workers§r\nIf a crew bot is knocked out or wanders off, the others take over its blocks within 20 seconds.\n\nCrews are saved: after a restart say §o/bot crew Builders continue§r.",
+            "§6§lBattery§r\nWorking uses power. At 20% a bot goes to a §lCharging Dock§r, fills up, then goes back to its job.\n\nIdle bots use nothing.\n§o/bot status§r shows it.",
+            "§6§lCharging Dock§r\nCraft: copper, redstone, copper / iron, furnace, iron / 3 cobblestone.\n\nPower it with a cable (Forge Energy) or right-click it with coal, redstone, blaze rods or lava.",
+            "§6§lNo dock?§r\nHand the bot coal or redstone (right-click it).\nIt also burns coal it's carrying when it runs low.\n\nServer owners can turn batteries off: energy, enabled = false.",
+            "§6§lCall from anywhere§r\nKeep the remote anywhere in your inventory and say §o/bot come§r.\n\nYour bot comes from any distance, even another dimension or unloaded chunks.",
             "§6§l20 Bot shop§r\nSell to friends:\n§o/bot sell diamond 1 for 8 emerald§r\n§o/bot shop Sparky§r\n§o/bot buy Sparky diamond§r\n\nTheir bot pays, yours delivers.",
             "§6§l21 Voice calls§r\nPress §lB§r to start a call, press again to hang up.\n\nThe speech model downloads by itself the first time (offline after that).\n\nOn a call, just talk.",
             "§6§lMic tips§r\nSet your mic as the Windows default.\n\nSpeak a whole sentence, then pause.\n\nIt shows what it heard in chat, so you can see mistakes.",
@@ -137,7 +144,9 @@ public final class GuideBook {
             "• Machines: \"learn this machine as alloy\", \"maintain\", \"show me the problem\", \"rebuild/copy/improve/undo alloy\", \"leave it\"",
             "• Farms: \"make a cow farm\", \"make a wheat farm\", \"tend the farms\"",
             "• Jobs: \"stop\", \"continue\", \"jobs\", \"queue\", \"status\", \"... then ...\", \"autopilot on\"",
-            "• Extras: upgrade cards (/bot cards), /bot upgrade armor|strength, \"help <player>\", /bot crew, /bot sell / shop / buy, skins",
+            "• Crews: /bot crew create Builders, /bot crew Builders add all, /bot crew Builders build <schematic>, /bot crew Builders status",
+            "• Battery: bots charge at a Charging Dock (or hand them coal); /bot status shows the battery. Your remote reaches bots at any distance.",
+            "• Extras: upgrade cards (/bot cards), /bot upgrade armor|strength, \"help <player>\", /bot sell / shop / buy, skins",
     };
 
     private GuideBook() {}
