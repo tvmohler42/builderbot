@@ -39,7 +39,7 @@ import java.util.UUID;
 @GameTestHolder(BuilderBotMod.MODID)
 @PrefixGameTestTemplate(false)
 public class BotGameTests {
-    private static final int G = 2; // ground level inside the arena
+    private static final int G = 3; // ground level inside the arena (the template sits one block up: floor is rel y 1-2)
 
     // ================================================================ helpers
 
