@@ -582,7 +582,10 @@ public class BotBrain {
     // ------------------------------------------------------------------ fighting
 
     private net.minecraft.world.entity.LivingEntity foe;
-    private int foeCheck, punchCooldown, chaseTicks;
+    private int foeCheck, punchCooldown, chaseTicks, calmTicks;
+    private boolean defending;
+    @Nullable private BlockPos workSpot;
+    private long lastRescueSay;
 
     /**
      * Hits back at anything that hurts it, and protects its owner from monsters nearby. Never attacks
@@ -591,15 +594,40 @@ public class BotBrain {
     private boolean combatTick() {
         if (--foeCheck <= 0) {
             foeCheck = 10;
-            if (foe == null || !foe.isAlive() || foe.distanceToSqr(bot) > 24 * 24) { foe = pickFoe(); chaseTicks = 0; }
+            if (foe == null || !foe.isAlive() || foe.distanceToSqr(bot) > 24 * 24 && !defending) { foe = pickFoe(); chaseTicks = 0; }
+            else if (!defending) { // the owner comes first: switch if they get attacked mid-fight
+                net.minecraft.world.entity.LivingEntity g = ownerThreat();
+                if (g != null) { foe = g; defending = true; chaseTicks = 0; }
+            }
         }
-        if (foe == null) return false;
-        if (!foe.isAlive() || ++chaseTicks > 400) { foe = null; return false; }
+        if (foe == null || !foe.isAlive() || ++chaseTicks > 400) {
+            foe = null;
+            // all clear: after a few calm seconds, go back to where it was working and carry on
+            if (workSpot != null && ++calmTicks > 50) {
+                BlockPos back = workSpot;
+                workSpot = null;
+                if (!stack.isEmpty()) {
+                    if (bot.blockPosition().distSqr(back) > 16 * 16 && BotConfig.ALLOW_TELEPORT.get()) teleportNear(back);
+                    say("You're safe. Back to " + stack.peekLast().describe() + ".");
+                }
+            }
+            return false;
+        }
+        calmTicks = 0;
         double d2 = bot.distanceToSqr(foe);
+        if (defending && chaseTicks == 1) {
+            if (workSpot == null && !stack.isEmpty()) workSpot = bot.blockPosition();
+            if (level().getGameTime() - lastRescueSay > 400) {
+                lastRescueSay = level().getGameTime();
+                say(d2 > 24 * 24 ? "Hang on, I'm coming to help!" : "I've got it!");
+            }
+            if (d2 > 24 * 24 && BotConfig.ALLOW_TELEPORT.get()) { teleportNear(foe.blockPosition()); d2 = bot.distanceToSqr(foe); }
+        }
         bot.getLookControl().setLookAt(foe, 30.0F, 30.0F);
         if (d2 > 3.2 * 3.2) {
             if (chaseTicks % 10 == 1) bot.getNavigation().moveTo(foe, 1.35);
-            if (chaseTicks > 60 && d2 > 20 * 20 && BotConfig.ALLOW_TELEPORT.get()) teleportNear(foe.blockPosition());
+            if ((chaseTicks > 60 || defending && chaseTicks > 30 && bot.getNavigation().isDone()) && d2 > (defending ? 8 * 8 : 20 * 20)
+                    && BotConfig.ALLOW_TELEPORT.get()) { teleportNear(foe.blockPosition()); chaseTicks = 2; }
             return true;
         }
         bot.getNavigation().stop();
@@ -639,6 +667,9 @@ public class BotBrain {
 
     @Nullable
     private net.minecraft.world.entity.LivingEntity pickFoe() {
+        net.minecraft.world.entity.LivingEntity guard = ownerThreat();
+        if (guard != null) { defending = true; return guard; }
+        defending = false;
         net.minecraft.world.entity.LivingEntity hurtBy = bot.getLastHurtByMob();
         if (hurtBy != null && hurtBy.isAlive() && bot.tickCount - bot.getLastHurtByMobTimestamp() < 200 && fightable(hurtBy)) return hurtBy;
         UUID ownerId = bot.getOwner();
@@ -658,6 +689,29 @@ public class BotBrain {
             if (!threat || !bot.hasLineOfSight(m)) continue;
             double d = m.distanceToSqr(bot);
             if (d < bestD) { bestD = d; best = m; }
+        }
+        return best;
+    }
+
+    /** Something is hurting or about to hurt its owner, anywhere in this dimension (even if they're far away). */
+    @Nullable
+    private net.minecraft.world.entity.LivingEntity ownerThreat() {
+        if (!BotConfig.DEFEND_OWNER.get()) return null;
+        UUID ownerId = bot.getOwner();
+        ServerPlayer owner = ownerId == null ? null : level().getServer().getPlayerList().getPlayer(ownerId);
+        if (owner == null || owner.level() != level() || !owner.isAlive() || owner.isCreative() || owner.isSpectator()) return null;
+        net.minecraft.world.entity.LivingEntity hit = owner.getLastHurtByMob();
+        if (hit != null && hit.isAlive() && owner.tickCount - owner.getLastHurtByMobTimestamp() < 200 && fightable(hit)
+                && hit.distanceToSqr(owner) < 32 * 32) return hit;
+        net.minecraft.world.entity.LivingEntity best = null;
+        double bestD = Double.MAX_VALUE;
+        for (net.minecraft.world.entity.Mob m : level().getEntitiesOfClass(net.minecraft.world.entity.Mob.class, owner.getBoundingBox().inflate(16))) {
+            if (!m.isAlive() || !fightable(m)) continue;
+            double d = m.distanceToSqr(owner);
+            boolean danger = m.getTarget() == owner                                       // it's after you (skeletons, zombies, angry endermen...)
+                    || m instanceof net.minecraft.world.entity.monster.Creeper && d < 7 * 7  // creeper sneaking up
+                    || m instanceof net.minecraft.world.entity.monster.Enemy && !(m instanceof net.minecraft.world.entity.NeutralMob) && d < 5 * 5;
+            if (danger && d < bestD) { bestD = d; best = m; }
         }
         return best;
     }

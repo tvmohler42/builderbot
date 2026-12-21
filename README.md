@@ -264,6 +264,13 @@ loaded) and the nearest place to dig it up. Fetching, gathering and building tel
 
 
 
+
+### It protects you, even mid-job
+
+If a mob attacks you, targets you, or a creeper sneaks up on you anywhere in the same dimension, the bot drops what it's doing
+(building, mining, anything), teleports over, deals with it, then goes back to where it was working and carries on.
+Turn it off with `defendOwner = false`.
+
 ### Broken blocks get put back, anywhere in the world
 
 - If anyone breaks a block that's part of one of its learned machines (or an explosion does), the bot tells you what broke and
