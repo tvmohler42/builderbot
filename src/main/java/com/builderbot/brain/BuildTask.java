@@ -151,6 +151,7 @@ public class BuildTask extends Task {
     private int placed = 0;
     private int unreachable = 0;
     private int verifyRounds = 0;
+    private int playerWait = 0;
     private final Set<BlockPos> deferred = new HashSet<>();
 
     private static boolean exposed(BotBrain b, BlockPos q) {
@@ -350,6 +351,16 @@ public class BuildTask extends Task {
         Item item = itemFor(b, p);
         if (!free && b.count(item) < 1) { phase = 0; return Status.RUNNING; } // ran out - restock
 
+        // never build a block into someone: other bots get nudged out (else they dig out and waste it), players are waited for
+        net.minecraft.world.phys.AABB spot = new net.minecraft.world.phys.AABB(p.pos());
+        for (com.builderbot.BuilderBotEntity o : b.level().getEntitiesOfClass(com.builderbot.BuilderBotEntity.class, spot))
+            if (o != b.bot) o.botBrain().moveOutOf(p.pos());
+        if (!p.state().getCollisionShape(b.level(), p.pos()).isEmpty()
+                && !b.level().getEntitiesOfClass(net.minecraft.world.entity.player.Player.class, spot, pl -> !pl.isSpectator()).isEmpty()) {
+            if (++playerWait < 60) return Status.RUNNING;
+            playerWait = 0; idx++; return Status.RUNNING; // come back to it on the final check
+        }
+        playerWait = 0;
         b.moveOutOf(p.pos());
         b.level().setBlock(p.pos(), p.state(), 3);
         b.bot.useEnergy(com.builderbot.BotConfig.ENERGY_ACTION.get());
