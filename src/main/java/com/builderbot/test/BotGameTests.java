@@ -2,120 +2,424 @@ package com.builderbot.test;
 
 import com.builderbot.BuilderBotEntity;
 import com.builderbot.BuilderBotMod;
+import com.builderbot.brain.AreaJobs;
+import com.builderbot.brain.BuildTask;
+import com.builderbot.brain.DepositTask;
+import com.builderbot.brain.Facts;
+import com.builderbot.brain.Knowledge;
+import com.builderbot.brain.LightTask;
 import com.builderbot.brain.ObtainTask;
+import com.builderbot.brain.Planner;
+import com.builderbot.brain.Progression;
+import com.builderbot.brain.Recipes;
+import com.builderbot.brain.Survival;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
+import java.util.List;
+import java.util.UUID;
+
 /**
- * Real in-game tests, run on an actual Minecraft server in CI (./gradlew runGameTestServer):
- * the bot has to really craft, chop, hunt, smelt and mine to pass.
+ * The big in-game test suite, run on a real Minecraft server in CI (./gradlew runGameTestServer). Every test is its
+ * own batch (so bots can't wander into each other's tests). Arena: 33x14x33, stone floor at y 0-1, ground level y 2.
  */
 @GameTestHolder(BuilderBotMod.MODID)
 @PrefixGameTestTemplate(false)
 public class BotGameTests {
+    private static final int G = 2; // ground level inside the arena
+
+    // ================================================================ helpers
+
+    private static BlockPos at(int x, int y, int z) { return new BlockPos(x, G + y, z); }
 
     private static BuilderBotEntity bot(GameTestHelper h) {
-        BuilderBotEntity bot = h.spawn(BuilderBotMod.BOT.get(), new BlockPos(8, 1, 8));
+        BuilderBotEntity bot = h.spawn(BuilderBotMod.BOT.get(), at(16, 0, 16));
         bot.setPersistenceRequired();
         return bot;
     }
 
-    private static void give(BuilderBotEntity bot, Item it, int n) {
-        bot.botBrain().add(new ItemStack(it, n));
+    private static void give(BuilderBotEntity bot, Item it, int n) { bot.botBrain().add(new ItemStack(it, n)); }
+
+    private static String doing(BuilderBotEntity bot) {
+        var j = bot.botBrain().currentJob();
+        return (j == null ? "idle" : j.describe()) + "; last trouble: " + bot.botBrain().lastFailure;
     }
 
     private static void want(GameTestHelper h, BuilderBotEntity bot, Item it, int n) {
-        bot.botBrain().start(new ObtainTask(it, n), (java.util.UUID) null);
+        bot.botBrain().start(new ObtainTask(it, n), (UUID) null);
         h.succeedWhen(() -> {
             int have = bot.botBrain().count(it);
-            if (have < n) h.fail("has " + have + "/" + n + " " + it + "; doing: " + (bot.botBrain().currentJob() == null ? "nothing" : bot.botBrain().currentJob().describe()) + "; last trouble: " + bot.botBrain().lastFailure);
+            if (have < n) h.fail("has " + have + "/" + n + " " + it + "; doing: " + doing(bot));
         });
     }
 
-    /** A plain oak tree with leaves, so it counts as a real tree. */
     private static void tree(GameTestHelper h, int x, int z) {
-        for (int y = 1; y <= 5; y++) h.setBlock(new BlockPos(x, y, z), Blocks.OAK_LOG);
-        for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++) for (int y = 4; y <= 6; y++) {
-            if (dx == 0 && dz == 0 && y < 6) continue;
+        for (int y = 0; y < 5; y++) h.setBlock(at(x, y, z), Blocks.OAK_LOG);
+        for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++) for (int y = 3; y <= 5; y++) {
+            if (dx == 0 && dz == 0 && y < 5) continue;
             if (Math.abs(dx) == 2 && Math.abs(dz) == 2) continue;
-            h.setBlock(new BlockPos(x + dx, y, z + dz), Blocks.OAK_LEAVES.defaultBlockState().setValue(net.minecraft.world.level.block.LeavesBlock.PERSISTENT, false));
+            h.setBlock(at(x + dx, y, z + dz), Blocks.OAK_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, false));
         }
     }
 
-    private static void animals(GameTestHelper h, EntityType<? extends Mob> type, int n, int x, int z) {
+    private static List<Mob> animals(GameTestHelper h, EntityType<? extends Mob> type, int n, int x, int z) {
+        List<Mob> out = new java.util.ArrayList<>();
         for (int i = 0; i < n; i++) {
-            Mob m = h.spawn(type, new BlockPos(x + (i % 3), 1, z + (i / 3)));
-            m.setNoAi(true); // stay put for the test
+            Mob m = h.spawn(type, at(x + (i % 3), 0, z + (i / 3)));
+            m.setNoAi(true);
             m.setPersistenceRequired();
+            out.add(m);
         }
+        return out;
     }
 
-    // ---------------------------------------------------------------- the tests
+    /** An ore pocket: ore blocks set into a stone wall, one face exposed. */
+    private static void oreWall(GameTestHelper h, Block ore, int n, int x, int z) {
+        for (int i = 0; i < 6; i++) for (int y = 0; y < 3; y++) h.setBlock(at(x + i, y, z), Blocks.STONE);
+        for (int i = 0; i < n; i++) h.setBlock(at(x + i, 1, z), ore);
+    }
 
-    /** 3 wool + 3 planks in its pockets -> a bed. */
-    @GameTest(template = "empty", timeoutTicks = 400)
+    private static ServerPlayer player(GameTestHelper h) {
+        ServerPlayer p = h.makeMockServerPlayerInLevel();
+        p.moveTo(h.absoluteVec(net.minecraft.world.phys.Vec3.atBottomCenterOf(at(14, 0, 16))));
+        return p;
+    }
+
+    private static void check(GameTestHelper h, boolean ok, String what) {
+        if (!ok) h.fail(what);
+    }
+
+    // ================================================================ crafting from what it has
+
+    @GameTest(template = "arena", batch = "bed_materials", timeoutTicks = 600)
     public static void bedFromMaterials(GameTestHelper h) {
-        BuilderBotEntity bot = bot(h);
-        give(bot, Items.WHITE_WOOL, 3);
-        give(bot, Items.OAK_PLANKS, 3);
-        want(h, bot, Items.WHITE_BED, 1);
+        var b = bot(h); give(b, Items.WHITE_WOOL, 3); give(b, Items.OAK_PLANKS, 3); want(h, b, Items.WHITE_BED, 1);
     }
 
-    /** 3 iron + planks -> an iron pickaxe (makes the sticks itself). */
-    @GameTest(template = "empty", timeoutTicks = 400)
+    @GameTest(template = "arena", batch = "iron_pick_ingots", timeoutTicks = 600)
     public static void ironPickaxeFromIngots(GameTestHelper h) {
-        BuilderBotEntity bot = bot(h);
-        give(bot, Items.IRON_INGOT, 3);
-        give(bot, Items.OAK_PLANKS, 2);
-        want(h, bot, Items.IRON_PICKAXE, 1);
+        var b = bot(h); give(b, Items.IRON_INGOT, 3); give(b, Items.OAK_PLANKS, 2); want(h, b, Items.IRON_PICKAXE, 1);
     }
 
-    /** Raw iron + coal + planks + cobblestone -> smelts the iron, makes an iron pickaxe. */
-    @GameTest(template = "empty", timeoutTicks = 2400)
+    @GameTest(template = "arena", batch = "iron_pick_raw", timeoutTicks = 2400)
     public static void ironPickaxeFromRawIron(GameTestHelper h) {
-        BuilderBotEntity bot = bot(h);
-        give(bot, Items.RAW_IRON, 3);
-        give(bot, Items.COAL, 4);
-        give(bot, Items.OAK_PLANKS, 4);
-        give(bot, Items.COBBLESTONE, 16);
-        want(h, bot, Items.IRON_PICKAXE, 1);
+        var b = bot(h); give(b, Items.RAW_IRON, 3); give(b, Items.COAL, 4); give(b, Items.OAK_PLANKS, 4); give(b, Items.COBBLESTONE, 16);
+        want(h, b, Items.IRON_PICKAXE, 1);
     }
 
-    /** Nothing but a tree and some sheep around -> chops, hunts, crafts a bed. */
-    @GameTest(template = "empty", timeoutTicks = 3600)
+    @GameTest(template = "arena", batch = "furnace", timeoutTicks = 600)
+    public static void furnaceFromCobblestone(GameTestHelper h) {
+        var b = bot(h); give(b, Items.COBBLESTONE, 8); want(h, b, Items.FURNACE, 1);
+    }
+
+    @GameTest(template = "arena", batch = "shield", timeoutTicks = 600)
+    public static void shield(GameTestHelper h) {
+        var b = bot(h); give(b, Items.IRON_INGOT, 1); give(b, Items.OAK_PLANKS, 6); want(h, b, Items.SHIELD, 1);
+    }
+
+    @GameTest(template = "arena", batch = "bucket", timeoutTicks = 600)
+    public static void bucket(GameTestHelper h) {
+        var b = bot(h); give(b, Items.IRON_INGOT, 3); want(h, b, Items.BUCKET, 1);
+    }
+
+    @GameTest(template = "arena", batch = "chestplate", timeoutTicks = 600)
+    public static void ironChestplate(GameTestHelper h) {
+        var b = bot(h); give(b, Items.IRON_INGOT, 8); want(h, b, Items.IRON_CHESTPLATE, 1);
+    }
+
+    @GameTest(template = "arena", batch = "bread", timeoutTicks = 600)
+    public static void breadFromWheat(GameTestHelper h) {
+        var b = bot(h); give(b, Items.WHEAT, 3); want(h, b, Items.BREAD, 1);
+    }
+
+    @GameTest(template = "arena", batch = "torches", timeoutTicks = 600)
+    public static void torchesFromCoalAndSticks(GameTestHelper h) {
+        var b = bot(h); give(b, Items.COAL, 1); give(b, Items.STICK, 1); want(h, b, Items.TORCH, 4);
+    }
+
+    @GameTest(template = "arena", batch = "enchanting", timeoutTicks = 600)
+    public static void enchantingTable(GameTestHelper h) {
+        var b = bot(h); give(b, Items.BOOK, 1); give(b, Items.DIAMOND, 2); give(b, Items.OBSIDIAN, 4); want(h, b, Items.ENCHANTING_TABLE, 1);
+    }
+
+    // ================================================================ gathering from the world
+
+    @GameTest(template = "arena", batch = "bed_tree_sheep", timeoutTicks = 4800)
     public static void bedFromTreeAndSheep(GameTestHelper h) {
-        BuilderBotEntity bot = bot(h);
-        tree(h, 3, 3);
-        tree(h, 13, 3);
-        animals(h, EntityType.SHEEP, 6, 3, 11);
-        want(h, bot, Items.WHITE_BED, 1);
+        var b = bot(h); tree(h, 5, 5); tree(h, 27, 5); animals(h, EntityType.SHEEP, 6, 5, 25); want(h, b, Items.WHITE_BED, 1);
     }
 
-    /** Nothing but a tree on stone ground -> wooden pickaxe, stone, stone pickaxe. */
-    @GameTest(template = "empty", timeoutTicks = 3600)
+    @GameTest(template = "arena", batch = "stone_pick_nothing", timeoutTicks = 4800)
     public static void stonePickaxeFromNothing(GameTestHelper h) {
-        BuilderBotEntity bot = bot(h);
-        tree(h, 3, 3);
-        tree(h, 13, 13);
-        want(h, bot, Items.STONE_PICKAXE, 1);
+        var b = bot(h); tree(h, 5, 5); tree(h, 27, 27); want(h, b, Items.STONE_PICKAXE, 1);
     }
 
-    /** Cows nearby, coal and cobblestone on hand -> cooked beef. */
-    @GameTest(template = "empty", timeoutTicks = 2400)
-    public static void foodFromCows(GameTestHelper h) {
-        BuilderBotEntity bot = bot(h);
-        give(bot, Items.COAL, 4);
-        give(bot, Items.COBBLESTONE, 16);
-        animals(h, EntityType.COW, 6, 3, 11);
-        want(h, bot, Items.COOKED_BEEF, 1);
+    @GameTest(template = "arena", batch = "crafting_table", timeoutTicks = 2400)
+    public static void craftingTableFromTree(GameTestHelper h) {
+        var b = bot(h); tree(h, 6, 6); want(h, b, Items.CRAFTING_TABLE, 1);
+    }
+
+    @GameTest(template = "arena", batch = "chest", timeoutTicks = 2400)
+    public static void chestFromTree(GameTestHelper h) {
+        var b = bot(h); tree(h, 6, 6); want(h, b, Items.CHEST, 1);
+    }
+
+    @GameTest(template = "arena", batch = "charcoal_torches", timeoutTicks = 4800)
+    public static void torchesFromTreeAndStone(GameTestHelper h) {
+        var b = bot(h); tree(h, 6, 6); tree(h, 26, 6); give(b, Items.COBBLESTONE, 8); want(h, b, Items.TORCH, 4);
+    }
+
+    @GameTest(template = "arena", batch = "food_cows", timeoutTicks = 3000)
+    public static void cookedBeefFromCows(GameTestHelper h) {
+        var b = bot(h); give(b, Items.COAL, 4); give(b, Items.COBBLESTONE, 16); animals(h, EntityType.COW, 6, 5, 25); want(h, b, Items.COOKED_BEEF, 1);
+    }
+
+    @GameTest(template = "arena", batch = "food_chickens", timeoutTicks = 3000)
+    public static void cookedChickenFromChickens(GameTestHelper h) {
+        var b = bot(h); give(b, Items.COAL, 4); give(b, Items.COBBLESTONE, 16); animals(h, EntityType.CHICKEN, 6, 5, 25); want(h, b, Items.COOKED_CHICKEN, 1);
+    }
+
+    @GameTest(template = "arena", batch = "keeps_two", timeoutTicks = 800)
+    public static void leavesTheLastTwoAnimals(GameTestHelper h) {
+        var b = bot(h);
+        var cows = animals(h, EntityType.COW, 2, 5, 25);
+        b.botBrain().start(new ObtainTask(Items.BEEF, 1), (UUID) null);
+        h.runAfterDelay(500, () -> {
+            long alive = cows.stream().filter(Mob::isAlive).count();
+            check(h, alive == 2, "it killed one of the last two cows (" + alive + " left)");
+            h.succeed();
+        });
+    }
+
+    // ================================================================ mining and tool tiers
+
+    @GameTest(template = "arena", batch = "mine_iron", timeoutTicks = 2400)
+    public static void minesIronOreWithStonePickaxe(GameTestHelper h) {
+        var b = bot(h); give(b, Items.STONE_PICKAXE, 1); oreWall(h, Blocks.IRON_ORE, 3, 10, 6); want(h, b, Items.RAW_IRON, 3);
+    }
+
+    @GameTest(template = "arena", batch = "mine_coal", timeoutTicks = 2400)
+    public static void minesCoal(GameTestHelper h) {
+        var b = bot(h); give(b, Items.WOODEN_PICKAXE, 1); oreWall(h, Blocks.COAL_ORE, 3, 10, 6); want(h, b, Items.COAL, 3);
+    }
+
+    /** Only a stone pickaxe, diamonds in reach: it has to make an iron pickaxe first (iron ore + coal are there). */
+    @GameTest(template = "arena", batch = "tier_diamond", timeoutTicks = 6000)
+    public static void makesIronPickaxeBeforeDiamonds(GameTestHelper h) {
+        var b = bot(h);
+        give(b, Items.STONE_PICKAXE, 1); give(b, Items.OAK_PLANKS, 8); give(b, Items.COBBLESTONE, 16); give(b, Items.COAL, 4);
+        oreWall(h, Blocks.IRON_ORE, 3, 10, 6);
+        oreWall(h, Blocks.DIAMOND_ORE, 2, 10, 26);
+        want(h, b, Items.DIAMOND, 2);
+    }
+
+    // ================================================================ storage
+
+    @GameTest(template = "arena", batch = "uses_chest", timeoutTicks = 1200)
+    public static void craftsFromApprovedChest(GameTestHelper h) {
+        var b = bot(h);
+        BlockPos rel = at(20, 0, 16);
+        h.setBlock(rel, Blocks.CHEST);
+        ChestBlockEntity chest = (ChestBlockEntity) h.getBlockEntity(rel);
+        chest.setItem(0, new ItemStack(Items.WHITE_WOOL, 3));
+        chest.setItem(1, new ItemStack(Items.OAK_PLANKS, 3));
+        b.getChests().add(h.absolutePos(rel));
+        want(h, b, Items.WHITE_BED, 1);
+    }
+
+    @GameTest(template = "arena", batch = "deposit", timeoutTicks = 1200)
+    public static void depositsIntoChest(GameTestHelper h) {
+        var b = bot(h);
+        BlockPos rel = at(20, 0, 16);
+        h.setBlock(rel, Blocks.CHEST);
+        b.getChests().add(h.absolutePos(rel));
+        give(b, Items.COBBLESTONE, 40);
+        b.botBrain().start(new DepositTask(new java.util.HashMap<>(java.util.Map.of(Items.COBBLESTONE, 40))), (UUID) null);
+        h.succeedWhen(() -> {
+            ChestBlockEntity c = (ChestBlockEntity) h.getBlockEntity(rel);
+            int n = 0;
+            for (int i = 0; i < c.getContainerSize(); i++) if (c.getItem(i).is(Items.COBBLESTONE)) n += c.getItem(i).getCount();
+            check(h, n >= 40, "chest has " + n + "/40 cobblestone; doing: " + doing(b));
+        });
+    }
+
+    // ================================================================ building and area jobs
+
+    @GameTest(template = "arena", batch = "area_clear_floor", timeoutTicks = 2400)
+    public static void clearsAndFloorsAnArea(GameTestHelper h) {
+        var b = bot(h);
+        ServerPlayer p = player(h);
+        for (int x = 12; x <= 16; x++) for (int z = 14; z <= 18; z++) h.setBlock(at(x, 0, z), Blocks.DIRT);
+        give(b, Items.COBBLESTONE, 64);
+        give(b, Items.STONE_PICKAXE, 1);
+        give(b, Items.STONE_SHOVEL, 1);
+        Object plan = AreaJobs.plan("clear out a 5 by 5 area and fill it with cobblestone", p, b.botBrain());
+        if (!(plan instanceof AreaJobs.Job job)) { h.fail("couldn't plan the area job: " + plan); return; }
+        b.botBrain().start(new BuildTask(job.name(), job.placements(), b.botBrain()), (UUID) null);
+        h.succeedWhen(() -> {
+            for (BuildTask.Placement pl : job.placements())
+                if (h.getLevel().getBlockState(pl.pos()).getBlock() != pl.state().getBlock())
+                    h.fail("block at " + pl.pos() + " is " + h.getLevel().getBlockState(pl.pos()).getBlock() + ", wanted " + pl.state().getBlock() + "; doing: " + doing(b));
+        });
+    }
+
+    @GameTest(template = "arena", batch = "swap_wood", timeoutTicks = 1200)
+    public static void swapsWoodItCantGet(GameTestHelper h) {
+        var b = bot(h);
+        give(b, Items.BIRCH_PLANKS, 9);
+        List<BuildTask.Placement> pl = new java.util.ArrayList<>();
+        for (int x = 0; x < 3; x++) for (int z = 0; z < 3; z++) pl.add(new BuildTask.Placement(h.absolutePos(at(10 + x, 0, 10 + z)), Blocks.OAK_PLANKS.defaultBlockState(), null));
+        b.botBrain().start(new BuildTask("swap test", pl, b.botBrain()), (UUID) null);
+        h.succeedWhen(() -> {
+            for (BuildTask.Placement x : pl) {
+                Block got = h.getLevel().getBlockState(x.pos()).getBlock();
+                if (got != Blocks.BIRCH_PLANKS) h.fail("expected birch planks swapped in at " + x.pos() + ", found " + got + "; doing: " + doing(b));
+            }
+        });
+    }
+
+    @GameTest(template = "arena", batch = "shelter", timeoutTicks = 2400)
+    public static void buildsANightShelter(GameTestHelper h) {
+        var b = bot(h);
+        ServerPlayer p = player(h);
+        give(b, Items.DIRT, 64); give(b, Items.TORCH, 2);
+        Survival.offerShelter(b.botBrain(), p, false);
+        BlockPos c = p.blockPosition();
+        h.succeedWhen(() -> {
+            int walls = 0;
+            for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++)
+                if ((Math.abs(dx) == 2 || Math.abs(dz) == 2) && h.getLevel().getBlockState(c.offset(dx, 1, dz)).is(Blocks.DIRT)) walls++;
+            check(h, walls >= 16 && h.getLevel().getBlockState(c.offset(0, 3, 0)).is(Blocks.DIRT), "shelter has " + walls + "/16 wall blocks; doing: " + doing(b));
+        });
+    }
+
+    @GameTest(template = "arena", batch = "lights", timeoutTicks = 2400)
+    public static void lightsUpDarkGround(GameTestHelper h) {
+        var b = bot(h);
+        give(b, Items.TORCH, 16);
+        BlockPos center = h.absolutePos(at(16, 0, 16));
+        b.botBrain().start(new LightTask(center, 8), (UUID) null);
+        h.succeedWhen(() -> {
+            int dark = LightTask.darkSpots(b.botBrain(), center, 8).size();
+            int torches = 16 - b.botBrain().count(Items.TORCH);
+            check(h, dark == 0, dark + " dark spots left after placing " + torches + " torches; doing: " + doing(b));
+            check(h, torches <= 6, "used " + torches + " torches for a 17x17 area (too many)");
+        });
+    }
+
+    // ================================================================ danger
+
+    @GameTest(template = "arena", batch = "lava", timeoutTicks = 600)
+    public static void getsOutOfLava(GameTestHelper h) {
+        for (int x = 14; x <= 18; x++) for (int z = 14; z <= 18; z++) { h.setBlock(at(x, -1, z), Blocks.LAVA); }
+        BuilderBotEntity b = h.spawn(BuilderBotMod.BOT.get(), at(16, -1, 16));
+        h.succeedWhen(() -> check(h, !b.isInLava() && b.isAlive(), "still in lava (health " + b.getHealth() + ")"));
+    }
+
+    @GameTest(template = "arena", batch = "water", timeoutTicks = 1200)
+    public static void getsOutOfDeepWater(GameTestHelper h) {
+        for (int x = 11; x <= 21; x++) for (int z = 11; z <= 21; z++) for (int y = -1; y <= 1; y++) h.setBlock(at(x, y, z), Blocks.WATER);
+        BuilderBotEntity b = h.spawn(BuilderBotMod.BOT.get(), at(16, 1, 16));
+        h.succeedWhen(() -> check(h, !b.isInWater(), "still in the water at " + b.blockPosition()));
+    }
+
+    @GameTest(template = "arena", batch = "zombie", timeoutTicks = 1200)
+    public static void beatsAZombie(GameTestHelper h) {
+        var b = bot(h);
+        var z = h.spawn(EntityType.ZOMBIE, at(20, 0, 16));
+        z.setTarget(b);
+        z.setPersistenceRequired();
+        h.succeedWhen(() -> check(h, !z.isAlive() && b.isAlive(), "zombie still alive (" + z.getHealth() + " hp), bot " + b.getHealth() + " hp"));
+    }
+
+    // ================================================================ decisions and knowledge (instant checks)
+
+    @GameTest(template = "arena", batch = "decide_new_player", timeoutTicks = 100)
+    public static void newPlayerNeedsToolsAndFood(GameTestHelper h) {
+        var b = bot(h);
+        ServerPlayer p = player(h);
+        p.getFoodData().setFoodLevel(5);
+        var s = Survival.assess(b.botBrain(), p);
+        var keys = Survival.steps(b.botBrain(), p, s).stream().map(Survival.Step::key).toList();
+        check(h, keys.contains("tools"), "a new player should be told to get tools: " + keys);
+        check(h, !keys.isEmpty() && keys.get(0).equals("food"), "a hungry player with no food should come first: " + keys);
+        h.succeed();
+    }
+
+    @GameTest(template = "arena", batch = "decide_iron_player", timeoutTicks = 100)
+    public static void ironPlayerDoesntGetWoodTools(GameTestHelper h) {
+        var b = bot(h);
+        ServerPlayer p = player(h);
+        p.getInventory().add(new ItemStack(Items.IRON_PICKAXE));
+        p.getInventory().add(new ItemStack(Items.IRON_AXE));
+        p.getInventory().add(new ItemStack(Items.IRON_SWORD));
+        p.getInventory().add(new ItemStack(Items.COOKED_BEEF, 16));
+        var s = Survival.assess(b.botBrain(), p);
+        var keys = Survival.steps(b.botBrain(), p, s).stream().map(Survival.Step::key).toList();
+        check(h, !keys.contains("tools"), "it still wants to make tools for someone with iron tools: " + keys);
+        check(h, s.pick() == 2, "should see an iron pickaxe (tier 2), saw " + s.pick());
+        var next = Progression.next(Progression.have(b.botBrain(), p)).stream().map(Progression.Goal::key).toList();
+        check(h, next.contains("shield") && next.contains("diamonds"), "progression after iron should include shield and diamonds: " + next);
+        h.succeed();
+    }
+
+    @GameTest(template = "arena", batch = "knowledge", timeoutTicks = 100)
+    public static void knowsTheBasics(GameTestHelper h) {
+        var b = bot(h);
+        check(h, Facts.valuable(Items.DIAMOND) && Facts.valuable(Items.NETHERITE_INGOT), "diamonds/netherite should be valuable");
+        check(h, !Facts.valuable(Items.COBBLESTONE) && Facts.renewable(Items.OAK_LOG), "cobblestone isn't valuable; logs are renewable");
+        check(h, Facts.tier(Items.IRON_PICKAXE) == 2 && Facts.tier(Items.STONE_PICKAXE) == 1, "tool tiers wrong");
+        String why = Planner.whyNot(b.botBrain(), Items.WHITE_BED);
+        check(h, why.contains("Wool") && why.contains("Planks") && !why.contains("Dye"), "bed explanation should be wool + planks: " + why);
+        check(h, !Recipes.explain(b.botBrain(), Items.PISTON).isEmpty(), "no recipe explanation for a piston");
+        check(h, !Knowledge.search("how do i survive the night", 1).isEmpty(), "handbook didn't answer the night question");
+        check(h, Planner.costOf(b.botBrain(), Items.DIAMOND_PICKAXE) >= Planner.INF, "it thinks it can make a diamond pickaxe out of nothing");
+        h.succeed();
+    }
+
+    @GameTest(template = "arena", batch = "danger_sense", timeoutTicks = 100)
+    public static void sizesUpMobs(GameTestHelper h) {
+        bot(h);
+        var zombie = h.spawn(EntityType.ZOMBIE, at(4, 0, 4));
+        var cow = h.spawn(EntityType.COW, at(28, 0, 4));
+        var warden = h.spawn(EntityType.WARDEN, at(4, 0, 28));
+        warden.setNoAi(true); zombie.setNoAi(true); cow.setNoAi(true);
+        check(h, Facts.temper(zombie) == Facts.Temper.HOSTILE && Facts.temper(cow) == Facts.Temper.PASSIVE, "tempers wrong");
+        check(h, Facts.danger(warden) > Facts.danger(zombie) * 10, "the warden should be far more dangerous than a zombie: "
+                + Facts.danger(warden) + " vs " + Facts.danger(zombie));
+        h.succeed();
+    }
+
+    @GameTest(template = "arena", batch = "save_valuables", timeoutTicks = 100)
+    public static void neverSpendsDiamondsWhenSomethingCheaperWorks(GameTestHelper h) {
+        var b = bot(h);
+        give(b, Items.OAK_PLANKS, 3);
+        give(b, Items.DIAMOND_BLOCK, 3);
+        Item pick = Planner.pickItem(b.botBrain(), net.minecraft.world.item.crafting.Ingredient.of(Items.DIAMOND_BLOCK, Items.OAK_PLANKS));
+        check(h, pick == Items.OAK_PLANKS, "chose " + pick + " over plain planks");
+        h.succeed();
+    }
+
+    @GameTest(template = "arena", batch = "feed_plan", timeoutTicks = 100)
+    public static void plansFoodWhenHungry(GameTestHelper h) {
+        var b = bot(h);
+        ServerPlayer p = player(h);
+        give(b, Items.COOKED_BEEF, 5);
+        var t = Survival.feed(b.botBrain(), p);
+        check(h, t != null && t.describe().toLowerCase().contains("steak"), "with steak in its pockets it should bring steak, planned: " + (t == null ? "nothing" : t.describe()));
+        h.succeed();
     }
 }
