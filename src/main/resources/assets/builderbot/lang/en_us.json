@@ -26,5 +26,6 @@
   "item.builderbot.card_speed": "Speed Card",
   "item.builderbot.card_speed.desc": "Moves 30% faster",
   "item.builderbot.card_builder": "Builder Card",
-  "item.builderbot.card_builder.desc": "Places blocks twice as fast"
+  "item.builderbot.card_builder.desc": "Places blocks twice as fast",
+  "block.builderbot.charging_dock": "Charging Dock"
 }

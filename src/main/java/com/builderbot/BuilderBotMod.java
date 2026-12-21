@@ -48,6 +48,15 @@ public class BuilderBotMod {
     public static final RegistryObject<BlockEntityType<GraveBlockEntity>> GRAVE_BE = BLOCK_ENTITIES.register("bot_grave",
             () -> BlockEntityType.Builder.of(GraveBlockEntity::new, GRAVE.get()).build(null));
 
+    /** Where bots recharge (Forge Energy from cables, or fuel by hand). */
+    public static final RegistryObject<Block> DOCK = BLOCKS.register("charging_dock",
+            () -> new ChargingDockBlock(BlockBehaviour.Properties.of().mapColor(MapColor.METAL)
+                    .strength(3.0F, 6.0F).requiresCorrectToolForDrops().sound(SoundType.COPPER).lightLevel(st -> 7)));
+    public static final RegistryObject<BlockEntityType<ChargingDockBlockEntity>> DOCK_BE = BLOCK_ENTITIES.register("charging_dock",
+            () -> BlockEntityType.Builder.of(ChargingDockBlockEntity::new, DOCK.get()).build(null));
+    public static final RegistryObject<Item> DOCK_ITEM = ITEMS.register("charging_dock",
+            () -> new net.minecraft.world.item.BlockItem(DOCK.get(), new Item.Properties()));
+
     public static final RegistryObject<EntityType<BuilderBotEntity>> BOT = ENTITIES.register("builder_bot",
             () -> EntityType.Builder.<BuilderBotEntity>of(BuilderBotEntity::new, MobCategory.MISC)
                     .sized(0.6F, 1.8F)
@@ -102,6 +111,7 @@ public class BuilderBotMod {
         }
         if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) {
             event.accept(REMOTE);
+            event.accept(DOCK_ITEM);
             CARDS.values().forEach(c -> event.accept(c.get()));
         }
     }

@@ -439,4 +439,130 @@ public class BotGameTests {
         check(h, t != null && t.describe().toLowerCase().contains("steak"), "with steak in its pockets it should bring steak, planned: " + (t == null ? "nothing" : t.describe()));
         h.succeed();
     }
+
+    // ================================================================ crews (9.9)
+
+    private static List<BuildTask.Placement> slab(GameTestHelper h, int x0, int z0, int w, int l, int hgt) {
+        List<BuildTask.Placement> pl = new java.util.ArrayList<>();
+        for (int y = 0; y < hgt; y++) for (int x = 0; x < w; x++) for (int z = 0; z < l; z++)
+            pl.add(new BuildTask.Placement(h.absolutePos(at(x0 + x, y, z0 + z)), Blocks.COBBLESTONE.defaultBlockState(), null));
+        return pl;
+    }
+
+    private static int missing(GameTestHelper h, List<BuildTask.Placement> pl) {
+        int n = 0;
+        for (BuildTask.Placement x : pl) if (!h.getLevel().getBlockState(x.pos()).is(Blocks.COBBLESTONE)) n++;
+        return n;
+    }
+
+    @GameTest(template = "arena", batch = "crew_split", timeoutTicks = 2400)
+    public static void crewSplitsABuild(GameTestHelper h) {
+        var lead = bot(h);
+        var helper = h.spawn(BuilderBotMod.BOT.get(), at(18, 0, 18));
+        give(lead, Items.COBBLESTONE, 128); give(helper, Items.COBBLESTONE, 128);
+        var pl = slab(h, 6, 6, 8, 8, 2); // 128 blocks
+        lead.botBrain().start(new BuildTask("crew test", pl, lead.botBrain()), (UUID) null);
+        helper.botBrain().start(new com.builderbot.brain.HelpTask(lead), (UUID) null);
+        h.succeedWhen(() -> {
+            int left = missing(h, pl);
+            check(h, left == 0, left + " blocks left; lead: " + doing(lead) + " | helper: " + doing(helper));
+            int used = (128 - lead.botBrain().count(Items.COBBLESTONE)) + (128 - helper.botBrain().count(Items.COBBLESTONE));
+            check(h, used <= 128 + 4, "the crew used " + used + " cobblestone for 128 blocks (blocks placed twice?)");
+            check(h, helper.botBrain().count(Items.COBBLESTONE) < 128, "the helper never placed anything");
+        });
+    }
+
+    @GameTest(template = "arena", batch = "crew_takeover", timeoutTicks = 3000)
+    public static void crewTakesOverALostWorker(GameTestHelper h) {
+        var lead = bot(h);
+        var helper = h.spawn(BuilderBotMod.BOT.get(), at(18, 0, 18));
+        give(lead, Items.COBBLESTONE, 192); give(helper, Items.COBBLESTONE, 192);
+        var pl = slab(h, 6, 6, 8, 8, 3); // 192 blocks
+        lead.botBrain().start(new BuildTask("takeover test", pl, lead.botBrain()), (UUID) null);
+        helper.botBrain().start(new com.builderbot.brain.HelpTask(lead), (UUID) null);
+        h.runAfterDelay(120, helper::discard); // a worker lost halfway
+        h.succeedWhen(() -> {
+            int left = missing(h, pl);
+            check(h, left == 0, left + " blocks left after losing a worker; lead: " + doing(lead));
+        });
+    }
+
+    @GameTest(template = "arena", batch = "crew_saved", timeoutTicks = 100)
+    public static void crewsSurviveARestart(GameTestHelper h) {
+        var a = bot(h);
+        var b = h.spawn(BuilderBotMod.BOT.get(), at(18, 0, 18));
+        UUID owner = UUID.randomUUID();
+        var crews = com.builderbot.brain.Crews.get(h.getLevel().getServer());
+        var c = crews.create(owner, "Construction");
+        crews.add(c, a); crews.add(c, b); crews.setLeader(c, b);
+        var tag = crews.save(new net.minecraft.nbt.CompoundTag());
+        var c2 = com.builderbot.brain.Crews.load(tag).find(owner, "construction");
+        check(h, c2 != null, "crew not saved");
+        check(h, c2.members.size() == 2 && c2.members.contains(a.getUUID()) && b.getUUID().equals(c2.leader), "members or leader lost: " + c2.members + " leader " + c2.leader);
+        check(h, crews.find(UUID.randomUUID(), "Construction") == null, "another player can see this player's crew");
+        crews.disband(owner, "Construction");
+        h.succeed();
+    }
+
+    // ================================================================ charging (9.9)
+
+    @GameTest(template = "arena", batch = "battery_old", timeoutTicks = 100)
+    public static void oldBotsStartFullyCharged(GameTestHelper h) {
+        var b = bot(h);
+        var tag = new net.minecraft.nbt.CompoundTag();
+        b.saveWithoutId(tag);
+        tag.remove("Energy"); // a bot saved before batteries existed
+        var old = h.spawn(BuilderBotMod.BOT.get(), at(18, 0, 18));
+        old.load(tag);
+        check(h, old.energyPercent() == 100, "an old bot loaded at " + old.energyPercent() + "%");
+        b.setEnergy(1234);
+        var tag2 = new net.minecraft.nbt.CompoundTag();
+        b.saveWithoutId(tag2);
+        check(h, tag2.getInt("Energy") == 1234, "battery level not saved");
+        h.succeed();
+    }
+
+    @GameTest(template = "arena", batch = "battery_dock", timeoutTicks = 3000)
+    public static void chargesAtTheDockThenFinishesTheJob(GameTestHelper h) {
+        var b = bot(h);
+        BlockPos dockRel = at(26, 0, 26);
+        h.setBlock(dockRel, BuilderBotMod.DOCK.get());
+        ((com.builderbot.ChargingDockBlockEntity) h.getBlockEntity(dockRel)).addFuel(200_000);
+        b.setEnergy(b.energyMax() / 10); // 10%
+        give(b, Items.COBBLESTONE, 32);
+        var pl = slab(h, 6, 6, 4, 4, 2);
+        b.botBrain().start(new BuildTask("battery test", pl, b.botBrain()), (UUID) null);
+        boolean[] charged = {false};
+        h.onEachTick(() -> { if (b.energyPercent() >= 90) charged[0] = true; });
+        h.succeedWhen(() -> {
+            check(h, charged[0], "never charged (battery " + b.energyPercent() + "%); doing: " + doing(b));
+            int left = missing(h, pl);
+            check(h, left == 0, "charged but didn't go back to the job: " + left + " blocks left; doing: " + doing(b));
+        });
+    }
+
+    @GameTest(template = "arena", batch = "battery_coal", timeoutTicks = 400)
+    public static void burnsItsOwnCoalWithNoDock(GameTestHelper h) {
+        var b = bot(h);
+        b.setEnergy(b.energyMax() / 20); // 5%
+        give(b, Items.COAL, 16); give(b, Items.COBBLESTONE, 16);
+        var pl = slab(h, 6, 6, 2, 2, 1);
+        b.botBrain().start(new BuildTask("coal test", pl, b.botBrain()), (UUID) null);
+        h.succeedWhen(() -> check(h, b.energyPercent() > 40 || b.botBrain().currentJob() instanceof com.builderbot.brain.ChargeTask,
+                "battery still " + b.energyPercent() + "% with coal in its pockets; doing: " + doing(b)));
+    }
+
+    @GameTest(template = "arena", batch = "battery_work", timeoutTicks = 1200)
+    public static void workUsesPower(GameTestHelper h) {
+        var b = bot(h);
+        give(b, Items.COBBLESTONE, 32);
+        int before = b.getEnergy();
+        var pl = slab(h, 6, 6, 4, 4, 2);
+        b.botBrain().start(new BuildTask("power test", pl, b.botBrain()), (UUID) null);
+        h.succeedWhen(() -> {
+            check(h, missing(h, pl) == 0, "not built yet; doing: " + doing(b));
+            check(h, b.getEnergy() < before, "building used no power");
+            check(h, b.energyPercent() > 50, "a 32-block build used too much power: " + b.energyPercent() + "% left");
+        });
+    }
 }

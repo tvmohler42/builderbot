@@ -9,6 +9,8 @@ public final class BotConfig {
     public static final ForgeConfigSpec.IntValue SCAN_RADIUS;
     public static final ForgeConfigSpec.IntValue SCAN_HEIGHT;
     public static final ForgeConfigSpec.IntValue PLACE_DELAY;
+    public static ForgeConfigSpec.BooleanValue ENERGY_ON;
+    public static ForgeConfigSpec.IntValue ENERGY_CAPACITY, ENERGY_WORK, ENERGY_ACTION, ENERGY_LOW, CHARGE_RATE, DOCK_RANGE;
     public static final ForgeConfigSpec.IntValue CRAFT_TICKS;
     public static final ForgeConfigSpec.IntValue SMELT_TICKS;
     public static final ForgeConfigSpec.IntValue MACHINE_TIMEOUT;
@@ -133,6 +135,16 @@ public final class BotConfig {
         SURVIVAL_HUNGER = b.comment("Bring food when your hunger bar drops to this (20 = full, 6 = can't sprint).").defineInRange("feedAtHunger", 12, 1, 19);
         SURVIVAL_LIGHT_RADIUS = b.comment("How far around the base it looks for dark spots to light.").defineInRange("lightRadius", 24, 8, 64);
         SURVIVAL_MAX_TORCHES = b.comment("Most torches it places in one lighting round.").defineInRange("maxTorches", 48, 1, 256);
+        b.pop();
+        b.push("energy");
+        ENERGY_ON = b.comment("Bots run on a battery and recharge at a Charging Dock (or with coal). false = unlimited power, like before 9.9.")
+                .define("enabled", true);
+        ENERGY_CAPACITY = b.comment("Battery size in FE.").defineInRange("capacity", 100_000, 1_000, 10_000_000);
+        ENERGY_WORK = b.comment("FE used per tick while the bot has a job (idle bots use nothing).").defineInRange("perTickWorking", 3, 0, 10_000);
+        ENERGY_ACTION = b.comment("Extra FE per block placed or broken.").defineInRange("perBlock", 8, 0, 10_000);
+        ENERGY_LOW = b.comment("At this battery percent the bot goes to charge, then carries on with its job.").defineInRange("lowPercent", 20, 1, 90);
+        CHARGE_RATE = b.comment("FE per tick a dock gives a bot.").defineInRange("chargeRate", 1_000, 1, 1_000_000);
+        DOCK_RANGE = b.comment("How far (blocks) a bot will go to reach a dock.").defineInRange("dockRange", 512, 16, 100_000);
         b.pop();
         SPEC = b.build();
     }

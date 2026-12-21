@@ -70,7 +70,8 @@ public class BuilderBotEntity extends PathfinderMob {
     private UUID owner;
     private BlockPos home;
     private ResourceKey<Level> homeDim = Level.OVERWORLD;
-    private BlockPos pendingGrave;          // set when knocked out; handled next tick
+    private BlockPos pendingGrave;
+    private int energy = -1; // -1 = never saved (a bot from before 9.9): starts fully charged          // set when knocked out; handled next tick
     private ResourceKey<Level> pendingGraveDim;
     private boolean pendingWakeUp;
     private final Map<String, List<BlockPos>> farms = new LinkedHashMap<>();
@@ -502,6 +503,19 @@ public class BuilderBotEntity extends PathfinderMob {
             return InteractionResult.FAIL;
         }
 
+        // Fuel by hand: coal, charcoal, redstone, blaze rods or lava charge the battery
+        if (energyOn() && !player.isShiftKeyDown() && ChargingDockBlockEntity.fuelValue(held) > 0 && getEnergy() < energyMax() * 0.95) {
+            if (!client) {
+                setEnergy(getEnergy() + ChargingDockBlockEntity.fuelValue(held) / 2); // half as good as a dock
+                if (!player.getAbilities().instabuild) {
+                    if (held.is(net.minecraft.world.item.Items.LAVA_BUCKET)) player.setItemInHand(hand, new ItemStack(net.minecraft.world.item.Items.BUCKET));
+                    else held.shrink(1);
+                }
+                player.sendSystemMessage(Component.literal("[" + getName().getString() + "] Thanks! Battery at " + energyPercent() + "%."));
+            }
+            return InteractionResult.sidedSuccess(client);
+        }
+
         // Remote: link it to this bot
         if (held.is(BuilderBotMod.REMOTE.get())) {
             if (!client) {
@@ -737,10 +751,30 @@ public class BuilderBotEntity extends PathfinderMob {
 
     // ------------------------------------------------------------------ saving
 
+    // ------------------------------------------------------------------ battery
+
+    public static boolean energyOn() { return BotConfig.ENERGY_ON != null && BotConfig.ENERGY_ON.get(); }
+    public int energyMax() { return BotConfig.ENERGY_CAPACITY.get(); }
+    public int getEnergy() {
+        if (energy < 0 || energy > energyMax()) energy = energyMax();
+        return energy;
+    }
+    public void setEnergy(int e) { energy = Math.max(0, Math.min(energyMax(), e)); }
+    public int energyPercent() { return (int) Math.round(getEnergy() * 100.0 / energyMax()); }
+    /** Use power for work. Free when energy is off or in creative mode. */
+    public void useEnergy(int fe) {
+        if (!energyOn() || isCreativeMode() || fe <= 0) return;
+        setEnergy(getEnergy() - fe);
+    }
+    public boolean outOfPower() { return energyOn() && !isCreativeMode() && getEnergy() <= 0; }
+    /** ", 73% battery" for status lines, or "" when energy is off. */
+    public String energyText() { return energyOn() && !isCreativeMode() ? ", " + energyPercent() + "% battery" : ""; }
+
     @Override
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
         tag.put("BotInventory", inventory.createTag());
+        tag.putInt("Energy", getEnergy());
         if (owner != null) tag.putUUID("Owner", owner);
         if (home != null) tag.putLong("Home", home.asLong());
         tag.putString("HomeDim", homeDim.location().toString());
@@ -854,6 +888,7 @@ public class BuilderBotEntity extends PathfinderMob {
             if (it != Items.AIR) keepStocked.put(it, keep.getInt(k));
         }
         botBrain.loadJobs(tag.getList("Jobs", Tag.TAG_COMPOUND));
+        energy = tag.contains("Energy") ? tag.getInt("Energy") : -1; // old saves: full battery
         botBrain.loadTicket(tag.getCompound("Ticket"));
         survival.load(tag.getCompound("Survival"));
         notes.clear();

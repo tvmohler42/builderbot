@@ -1708,12 +1708,37 @@ public final class BotCommands {
 
     /** Every bot you own: the one you're talking to does the job, the rest help it. */
     private static void crew(BuilderBotEntity lead, ServerPlayer p, String cmd) {
-        cmd = cmd.replaceFirst("^/?bot ", "");
+        cmd = cmd.replaceFirst("^/?bot ", "").trim();
+        String[] w = cmd.split("\\s+");
+        UUID owner = lead.getOwner() != null ? lead.getOwner() : p.getUUID();
+        com.builderbot.brain.Crews crews = com.builderbot.brain.Crews.get(p.server);
+        String first = w[0].toLowerCase();
+
+        // ---- managing named crews
+        if (first.equals("create") || first.equals("new") || first.equals("make")) {
+            if (w.length < 2) { lead.botBrain().say("Give the crew a name: /bot crew create Construction"); return; }
+            String name = w[1];
+            if (java.util.Set.of("create", "new", "make", "list", "all", "build", "stop", "status").contains(name.toLowerCase())) { lead.botBrain().say("Pick another name for the crew."); return; }
+            var c = crews.create(owner, name);
+            if (c.members.isEmpty()) crews.add(c, lead);
+            lead.botBrain().say("Crew " + c.name + " is ready, with me as leader. Add bots: /bot crew " + c.name + " add <bot name> (or \"add all\").");
+            return;
+        }
+        if (first.equals("list") || first.equals("crews")) {
+            var mine = crews.of(owner);
+            if (mine.isEmpty()) { lead.botBrain().say("You have no named crews yet. Make one: /bot crew create Construction"); return; }
+            lead.botBrain().say("Your crews: " + mine.stream().map(c -> c.name + " (" + c.members.size() + " bots, leader "
+                    + (c.leader == null ? "none" : c.names.getOrDefault(c.leader, "?")) + ")").collect(java.util.stream.Collectors.joining("; ")) + ".");
+            return;
+        }
+        var crew = crews.find(owner, first);
+        if (crew != null) { namedCrew(lead, p, crews, crew, w.length > 1 ? cmd.substring(cmd.indexOf(' ') + 1).trim() : "status"); return; }
+
+        // ---- no crew name: all your bots on one job (as before)
         java.util.UUID prev = REMOTE_TARGET.get();
         REMOTE_TARGET.set(lead.getUUID());
         try { p.getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "bot " + cmd); }
         finally { REMOTE_TARGET.set(prev); }
-        String first = cmd.split(" ")[0];
         boolean everyone = java.util.Set.of("stop", "come", "tp", "recall", "continue").contains(first);
         int n = 0;
         for (net.minecraft.server.level.ServerLevel l : p.server.getAllLevels()) {
@@ -1730,6 +1755,95 @@ public final class BotCommands {
             }
         }
         if (n > 0 && !everyone) lead.botBrain().say("Crew of " + (n + 1) + " on it: I'm leading, the others are helping me.");
+    }
+
+    /** "/bot crew Construction <add|remove|leader|disband|status|any bot command>". */
+    private static void namedCrew(BuilderBotEntity me, ServerPlayer p, com.builderbot.brain.Crews crews, com.builderbot.brain.Crews.Crew crew, String cmd) {
+        String[] w = cmd.split("\\s+");
+        String verb = w[0].toLowerCase();
+        String rest = w.length > 1 ? cmd.substring(cmd.indexOf(' ') + 1).trim() : "";
+        switch (verb) {
+            case "add", "join", "hire" -> {
+                java.util.List<BuilderBotEntity> add = new java.util.ArrayList<>();
+                if (rest.isEmpty() || rest.equalsIgnoreCase("this") || rest.equalsIgnoreCase("me")) add.add(me);
+                else if (rest.equalsIgnoreCase("all") || rest.equalsIgnoreCase("everyone")) {
+                    for (net.minecraft.server.level.ServerLevel l : p.server.getAllLevels())
+                        for (net.minecraft.world.entity.Entity e : l.getAllEntities())
+                            if (e instanceof BuilderBotEntity b && b.isAlive() && b.isOwner(p)) add.add(b);
+                } else {
+                    for (String who : rest.split("\\s*,\\s*|\\s+and\\s+")) {
+                        BuilderBotEntity b = findBot(me, p, who);
+                        if (b == null) { me.botBrain().say("I can't find a bot called \"" + who + "\"."); continue; }
+                        if (!b.isOwner(p)) { me.botBrain().say(b.getName().getString() + " isn't yours."); continue; }
+                        add.add(b);
+                    }
+                }
+                for (BuilderBotEntity b : add) crews.add(crew, b);
+                if (!add.isEmpty()) me.botBrain().say("Crew " + crew.name + " now has " + crew.members.size() + " bots: " + memberNames(crew) + ".");
+            }
+            case "remove", "fire", "kick" -> {
+                BuilderBotEntity b = rest.isEmpty() ? me : findBot(me, p, rest);
+                if (b == null) { me.botBrain().say("I can't find a bot called \"" + rest + "\"."); return; }
+                if (crews.remove(crew, b.getUUID())) {
+                    if (b.botBrain().currentJob() instanceof com.builderbot.brain.HelpTask) b.botBrain().stop();
+                    me.botBrain().say(b.getName().getString() + " left crew " + crew.name + ".");
+                } else me.botBrain().say(b.getName().getString() + " isn't in crew " + crew.name + ".");
+            }
+            case "leader", "foreman", "lead" -> {
+                BuilderBotEntity b = rest.isEmpty() ? me : findBot(me, p, rest);
+                if (b == null) { me.botBrain().say("I can't find a bot called \"" + rest + "\"."); return; }
+                crews.setLeader(crew, b);
+                me.botBrain().say(b.getName().getString() + " now leads crew " + crew.name + ".");
+            }
+            case "disband", "delete" -> {
+                for (BuilderBotEntity b : com.builderbot.brain.Crews.loaded(p.server, crew))
+                    if (b.botBrain().currentJob() instanceof com.builderbot.brain.HelpTask) b.botBrain().stop();
+                crews.disband(crew.owner, crew.name);
+                me.botBrain().say("Crew " + crew.name + " is disbanded. The bots are still yours.");
+            }
+            case "status", "report", "info" -> {
+                StringBuilder sb = new StringBuilder("Crew " + crew.name + " (" + crew.members.size() + " bots):");
+                for (java.util.UUID u : crew.members) {
+                    BuilderBotEntity b = com.builderbot.brain.Crews.bot(p.server, u);
+                    String nm = crew.names.getOrDefault(u, "?") + (u.equals(crew.leader) ? " (leader)" : "");
+                    if (b == null) { sb.append("\n- ").append(nm).append(": not loaded (far away or knocked out)"); continue; }
+                    crew.names.put(u, b.getName().getString());
+                    var brain = b.botBrain();
+                    var job = brain.currentJob();
+                    sb.append("\n- ").append(nm).append(": ").append(job == null ? "idle" : job.describe());
+                    String why = brain.blocker();
+                    if (!why.isEmpty()) sb.append(", right now: ").append(why);
+                    sb.append(" [").append(String.format("%.0f", b.getHealth())).append(" hp").append(b.energyText()).append("]");
+                }
+                crews.touch();
+                p.sendSystemMessage(Component.literal(sb.toString()));
+            }
+            default -> {
+                var bots = com.builderbot.brain.Crews.loaded(p.server, crew);
+                if (bots.isEmpty()) { me.botBrain().say("Nobody in crew " + crew.name + " is loaded right now."); return; }
+                BuilderBotEntity lead = bots.get(0);
+                boolean everyone = java.util.Set.of("stop", "come", "tp", "recall", "home", "follow", "unfollow", "hold").contains(verb);
+                java.util.UUID prev = REMOTE_TARGET.get();
+                try {
+                    REMOTE_TARGET.set(lead.getUUID());
+                    p.getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "bot " + cmd);
+                    for (BuilderBotEntity o : bots) {
+                        if (o == lead) continue;
+                        if (everyone) {
+                            REMOTE_TARGET.set(o.getUUID());
+                            p.getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "bot " + cmd);
+                        } else {
+                            o.botBrain().start(new com.builderbot.brain.HelpTask(lead), p);
+                        }
+                    }
+                } finally { REMOTE_TARGET.set(prev); }
+                if (!everyone && bots.size() > 1) lead.botBrain().say("Crew " + crew.name + " (" + bots.size() + " bots) on it: I'm leading, the others are helping me.");
+            }
+        }
+    }
+
+    private static String memberNames(com.builderbot.brain.Crews.Crew c) {
+        return c.members.stream().map(u -> c.names.getOrDefault(u, "?") + (u.equals(c.leader) ? " (leader)" : "")).collect(java.util.stream.Collectors.joining(", "));
     }
 
     private static String shopText(BuilderBotEntity bot) {

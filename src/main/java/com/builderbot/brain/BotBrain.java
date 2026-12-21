@@ -335,6 +335,7 @@ public class BotBrain {
         if (!ok) quip("failed");
         if (root instanceof BuildTask rb && rb.name().equals("repairs") && resumeAfterRepair) { resumeAfterRepair = false; resumeNext = true; }
         if (root instanceof DepositTask && resumeAfterDeposit) { resumeAfterDeposit = false; resumeNext = true; }
+        if (root instanceof ChargeTask && resumeAfterCharge) { resumeAfterCharge = false; resumeNext = true; }
     }
 
     private long lastQuip;
@@ -361,7 +362,8 @@ public class BotBrain {
     }
 
     private int pendingDamage;
-    private boolean resumeAfterRepair, resumeNext;
+    private boolean resumeAfterRepair, resumeNext, resumeAfterCharge;
+    private boolean saidFlat, saidLow;
 
     private boolean repairDue() {
         long now = level().getGameTime();
@@ -624,6 +626,12 @@ public class BotBrain {
     @Nullable
     public Task currentJob() { return stack.peekLast(); }
 
+    /** What the job is stuck on or busy with underneath ("Get 12 Oak Planks"), or "" when it's just doing the job. */
+    public String blocker() {
+        if (stack.size() < 2) return "";
+        return stack.peekFirst().describe();
+    }
+
     /** The whole chain, root first: "Get 4 Torch > Get 1 Charcoal > Smelt ..." (for tests and /bot status). */
     public String chain() {
         java.util.List<String> parts = new java.util.ArrayList<>();
@@ -812,6 +820,7 @@ public class BotBrain {
         }
         if (hazardTick()) return;                            // in lava or on fire: get out first
         if (bot.tickCount % 5 == 0 && fleeDanger()) return; // a Warden: run first
+        if (bot.tickCount % 20 == 0 && energyTick()) return;
         if (bot.tickCount % 40 == 0) fullInventoryCheck();
         if (combatTick()) return; // fighting first, then back to work
         if (bot.tickCount % 10 == 0) pickUpItems(new AABB(bot.blockPosition()).inflate(1.5), null);
@@ -1092,6 +1101,40 @@ public class BotBrain {
     }
 
     /** Nearly full in the middle of a job: put loose things in storage, then carry on (keeps tools, food, torches and what the job needs). */
+    /**
+     * Battery: working uses power; when it runs low, pause the job, go charge (a dock, or its own coal), then carry
+     * on. At zero it stops and waits. Returns true when it took over this tick.
+     */
+    private boolean energyTick() {
+        if (!com.builderbot.BuilderBotEntity.energyOn() || bot.isCreativeMode()) return false;
+        Task root = stack.peekLast();
+        boolean charging = root instanceof ChargeTask;
+        if (root != null && !charging) bot.useEnergy(BotConfig.ENERGY_WORK.get() * 20);
+        int pct = bot.energyPercent();
+        if (pct > BotConfig.ENERGY_LOW.get()) { saidLow = false; saidFlat = false; return false; }
+        if (charging) return false;
+        // low: burn its own coal first if there's no dock to go to
+        BlockPos dock = ChargeTask.nearestDock(this);
+        if (dock == null && ChargeTask.burnOwnFuel(this)) return false;
+        if (dock != null && (root != null || pct <= BotConfig.ENERGY_LOW.get())) {
+            UUID b0 = boss;
+            String job = root == null ? null : root.describe();
+            say("Battery at " + pct + "%: going to charge at the dock (" + (int) Math.sqrt(bot.blockPosition().distSqr(dock)) + " blocks away)"
+                    + (job == null ? "." : ", then I'll get back to " + job + "."));
+            if (root != null) { stop(); resumeAfterCharge = true; }
+            start(new ChargeTask(dock), b0);
+            return true;
+        }
+        if (bot.getEnergy() <= 0) {
+            if (root != null) { stop(); }
+            if (!saidFlat) { saidFlat = true; say("I'm out of power. Build me a Charging Dock (copper, redstone, iron, a furnace and cobblestone), or hand me coal or redstone, and I'll carry on."); }
+            bot.getNavigation().stop();
+            return true;
+        }
+        if (!saidLow && root != null) { saidLow = true; say("My battery is at " + pct + "% and there's no Charging Dock nearby. Build one, or hand me coal or redstone."); }
+        return false;
+    }
+
     private void fullInventoryCheck() {
         if (stack.isEmpty() || stack.peekLast() instanceof DepositTask || Cards.freeSlots(this) > 6 || Storage.containers(this).isEmpty()) return;
         Task root0 = stack.peekLast();
@@ -1364,7 +1407,12 @@ public class BotBrain {
     }
 
     public String status() {
-        if (stack.isEmpty()) return "Idle. Inventory: " + inventorySummary();
+        String bat = com.builderbot.BuilderBotEntity.energyOn() && !bot.isCreativeMode() ? " Battery: " + bot.energyPercent() + "%." : "";
+        if (stack.isEmpty()) return "Idle." + bat + " Inventory: " + inventorySummary();
+        return statusChain() + (bat.isEmpty() ? "" : "\n" + bat.trim());
+    }
+
+    private String statusChain() {
         StringBuilder sb = new StringBuilder();
         Iterator<Task> it = stack.descendingIterator();
         int depth = 0;
@@ -1590,6 +1638,7 @@ public class BotBrain {
 
     /** Breaks a block, putting its drops straight into the bot's inventory. */
     public void breakBlock(BlockPos pos, ItemStack tool) {
+        bot.useEnergy(BotConfig.ENERGY_ACTION.get());
         bot.stat("blocks_mined", 1);
         ServerLevel l = level();
         BlockState st = l.getBlockState(pos);

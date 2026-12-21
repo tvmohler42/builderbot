@@ -97,7 +97,11 @@ public class BuildTask extends Task {
 
     private boolean claimedByOther(BotBrain b, Placement p) {
         Claim c = claims.get(p.pos());
-        return c != null && !c.who().equals(b.bot.getUUID()) && b.level().getGameTime() - c.time() < 1200;
+        if (c == null || c.who().equals(b.bot.getUUID())) return false;
+        if (b.level().getGameTime() - c.time() >= 400) return false;          // claimed 20 s ago and still not done: take it over
+        var other = b.level().getEntity(c.who());                              // that bot is gone (knocked out, removed, unloaded)
+        if (!(other instanceof com.builderbot.BuilderBotEntity ob) || !ob.isAlive()) { claims.remove(p.pos()); return false; }
+        return true;
     }
     private final Set<Item> skipped = new HashSet<>();
     private final Set<String> badWoods = new HashSet<>();
@@ -348,6 +352,7 @@ public class BuildTask extends Task {
 
         b.moveOutOf(p.pos());
         b.level().setBlock(p.pos(), p.state(), 3);
+        b.bot.useEnergy(com.builderbot.BotConfig.ENERGY_ACTION.get());
         Blueprints.apply(b.level(), p.pos(), p.state(), p.nbt());
         if (!free) {
             b.remove(item, 1);
