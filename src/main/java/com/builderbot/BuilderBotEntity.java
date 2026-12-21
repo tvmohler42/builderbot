@@ -233,6 +233,12 @@ public class BuilderBotEntity extends PathfinderMob {
 
     /** Creative: takes what it needs from the creative menu. Survival (default): mines, crafts and collects everything. */
     private boolean creativeMode;
+    private final Map<net.minecraft.world.item.Item, Integer> keepStocked = new LinkedHashMap<>();
+    public Map<net.minecraft.world.item.Item, Integer> getKeepStocked() { return keepStocked; }
+    private boolean dailyRoutine;
+    public boolean isDailyRoutine() { return dailyRoutine; }
+    public void setDailyRoutine(boolean on) { dailyRoutine = on; }
+
     public boolean isCreativeMode() { return creativeMode && BotConfig.ALLOW_CREATIVE.get(); }
     public void setCreativeMode(boolean on) { creativeMode = on; }
     public boolean isAutopilot() { return autopilot; }
@@ -410,6 +416,7 @@ public class BuilderBotEntity extends PathfinderMob {
 
     @Override
     public void remove(RemovalReason reason) {
+        if (!level().isClientSide) botBrain.clearBar();
         if (reason.shouldDestroy() && !level().isClientSide) botBrain.releaseChunks();
         super.remove(reason);
     }
@@ -522,6 +529,14 @@ public class BuilderBotEntity extends PathfinderMob {
         tag.put("Machines", ml);
         tag.putInt("ArmorLevel", armorLevel);
         tag.putBoolean("CreativeMode", creativeMode);
+        tag.putBoolean("DailyRoutine", dailyRoutine);
+        CompoundTag keep = new CompoundTag();
+        keepStocked.forEach((it, n) -> {
+            var id = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(it);
+            keep.putInt(id.toString(), n);
+        });
+        tag.put("KeepStocked", keep);
+        tag.put("Jobs", botBrain.saveJobs());
         tag.putInt("StrengthLevel", strengthLevel);
         CompoundTag sm = new CompoundTag();
         schematicMachines.forEach(sm::putString);
@@ -560,6 +575,14 @@ public class BuilderBotEntity extends PathfinderMob {
         super.readAdditionalSaveData(tag);
         armorLevel = Math.min(MAX_LEVEL, tag.getInt("ArmorLevel"));
         creativeMode = tag.getBoolean("CreativeMode");
+        dailyRoutine = tag.getBoolean("DailyRoutine");
+        keepStocked.clear();
+        CompoundTag keep = tag.getCompound("KeepStocked");
+        for (String k : keep.getAllKeys()) {
+            var it = net.minecraft.core.registries.BuiltInRegistries.ITEM.get(net.minecraft.resources.ResourceLocation.tryParse(k));
+            if (it != Items.AIR) keepStocked.put(it, keep.getInt(k));
+        }
+        botBrain.loadJobs(tag.getList("Jobs", Tag.TAG_COMPOUND));
         strengthLevel = Math.min(MAX_LEVEL, tag.getInt("StrengthLevel"));
         applyStats();
         if (tag.contains("BotInventory", Tag.TAG_LIST)) {

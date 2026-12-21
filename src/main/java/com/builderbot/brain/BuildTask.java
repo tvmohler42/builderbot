@@ -54,9 +54,43 @@ public class BuildTask extends Task {
         this.order = lead.order;
         this.claims = lead.claims;
         this.helper = true;
+        this.source = null;
     }
 
     public String name() { return name; }
+
+    /** How to rebuild this job after a restart (which schematic/machine, where, which way). */
+    private net.minecraft.nbt.CompoundTag source;
+    public BuildTask withSource(net.minecraft.nbt.CompoundTag src) { this.source = src; return this; }
+    @org.jetbrains.annotations.Nullable public net.minecraft.nbt.CompoundTag source() { return source; }
+
+    public float progress() { return order.isEmpty() ? 1F : Math.min(1F, idx / (float) order.size()); }
+
+    /** Before starting: what the whole build needs, what's already on hand, and anything it can't make yet. */
+    public String materialReport(BotBrain b) {
+        Map<Item, Integer> need = new LinkedHashMap<>();
+        for (Placement p : order) {
+            if (p.state().isAir() || isFreeHalf(p.state()) || isDone(b, p)) continue;
+            Item it = itemFor(b, p);
+            if (it != Items.AIR) need.merge(it, 1, Integer::sum);
+        }
+        if (need.isEmpty()) return "Everything's already in place.";
+        int total = 0, have = 0;
+        List<String> cant = new ArrayList<>();
+        for (Map.Entry<Item, Integer> e : need.entrySet()) {
+            total += e.getValue();
+            int h = Math.min(e.getValue(), b.count(e.getKey()) + Storage.countInStorage(b, e.getKey()));
+            have += h;
+            if (h < e.getValue() && !b.bot.isCreativeMode() && cant.size() < 3 && Planner.rank(b, e.getKey()).isEmpty()) {
+                cant.add(BotBrain.name(e.getKey()) + " (" + Planner.whyNot(b, e.getKey()) + ")");
+            }
+        }
+        String top = need.entrySet().stream().sorted((x, y) -> y.getValue() - x.getValue()).limit(6)
+                .map(e -> e.getValue() + " " + BotBrain.name(e.getKey())).collect(Collectors.joining(", "));
+        return "It needs " + total + " blocks: " + top + (need.size() > 6 ? ", and " + (need.size() - 6) + " more kinds" : "")
+                + ". You already have " + (total == 0 ? 100 : have * 100 / total) + "% of it."
+                + (cant.isEmpty() ? "" : " I can't make these yet (I'll ask my AI brain when I get there): " + String.join("; ", cant) + ".");
+    }
 
     private boolean claimedByOther(BotBrain b, Placement p) {
         Claim c = claims.get(p.pos());

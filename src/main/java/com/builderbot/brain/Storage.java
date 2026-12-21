@@ -209,4 +209,18 @@ public final class Storage {
     }
 
     private Storage() {}
+
+    /** How many of this item are in all your approved chests and storage areas (loaded ones). */
+    public static int countInStorage(BotBrain b, net.minecraft.world.item.Item item) {
+        int n = 0;
+        for (net.minecraft.core.BlockPos c : containers(b)) {
+            net.minecraftforge.items.IItemHandler h = WorldScan.handler(b.level(), c, null);
+            if (h == null) continue;
+            for (int s = 0; s < h.getSlots(); s++) {
+                net.minecraft.world.item.ItemStack st = h.getStackInSlot(s);
+                if (st.is(item)) n += st.getCount();
+            }
+        }
+        return n;
+    }
 }

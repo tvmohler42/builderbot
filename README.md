@@ -255,6 +255,20 @@ loaded) and the nearest place to dig it up. Fetching, gathering and building tel
 
 
 
+
+### Progress bar, saved jobs, morning rounds, keep-stocked
+
+- **Progress bar:** while it works, its owner sees a bar at the top of the screen ("Stan: Build iron_farm (34/66) > Get 3 Shaft").
+  Turn off with `showProgressBar = false`.
+- **Saved jobs:** builds and machine copies in progress (or paused) are saved with the world. After a restart it says
+  "I still have an unfinished job" and "continue" finishes it.
+- **Material check:** before a build it lists everything needed, how much you already have, and anything it can't make yet.
+- **Keep-stocked:** "keep 2 stacks of iron in storage" (`/bot keep minecraft:iron_ingot 128`, 0 to stop, `/bot keep` to list).
+  Every 2 minutes when it's free it tops up whatever is short.
+- **Morning rounds:** `/bot routine on` (or "daily routine on"): every Minecraft morning it checks and fixes all learned machines
+  (refuelling burners, refilling inputs), tops up the keep-stocked list, puts its stuff away and goes home.
+  `/bot routine now` does it right away.
+
 ### Teamwork
 
 Say "help Stan" or "help Hegadergin's bot" (`/bot help <bot or owner name>`) and your bot joins that bot's job:

@@ -202,6 +202,16 @@ public final class VoiceParser {
             return Result.cmd("help");
         }
         if (has(t, "stop", "cancel", "never mind", "nevermind", "quit it")) return Result.cmd("stop");
+        Matcher km = Pattern.compile("\\bkeep (\\d+|a stack|one stack|two stacks|three stacks|a couple stacks)(?: of)? ([a-z ]+?)(?: in (?:storage|the chests?|my chests?|stock))?$").matcher(t.trim());
+        if (km.find()) {
+            String q = km.group(1);
+            int n = q.matches("\\d+") ? Integer.parseInt(q) : q.contains("two") || q.contains("couple") ? 128 : q.contains("three") ? 192 : 64;
+            String id = resolveItem(km.group(2).trim());
+            if (id != null) return Result.cmd("keep " + id + " " + n);
+        }
+        if (has(t, "daily routine on", "do your morning rounds every", "start a daily routine", "morning routine on")) return Result.cmd("routine on");
+        if (has(t, "daily routine off", "stop the daily routine", "morning routine off", "no more morning rounds")) return Result.cmd("routine off");
+        if (has(t, "do your rounds", "morning rounds", "do your routine")) return Result.cmd("routine now");
         Matcher hm = Pattern.compile("\\b(?:go )?(?:help|assist|work with|team up with)(?: out)? ([a-z0-9_]+)(?:'?s)?(?: bot| robot)?\\b").matcher(t);
         if (hm.find() && !Set.of("me", "us", "out", "with", "please", "him", "her", "them", "my", "the").contains(hm.group(1))) {
             return Result.cmd("assist " + hm.group(1));

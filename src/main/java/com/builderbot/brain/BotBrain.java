@@ -110,6 +110,108 @@ public class BotBrain {
 
     public boolean hasPausedJob() { return !paused.isEmpty(); }
 
+    // ------------------------------------------------------------------ progress bar
+
+    private net.minecraft.server.level.ServerBossEvent bar;
+
+    /** A bar at the top of the screen for its owner (and whoever gave the order) while it works. */
+    private void updateBar() {
+        if (!BotConfig.SHOW_PROGRESS.get() || stack.isEmpty() || level().getServer() == null) { clearBar(); return; }
+        Task root = stack.peekLast(), top = stack.peek();
+        String text = bot.getName().getString() + ": " + root.describe();
+        if (top != root) text += "  >  " + top.describe();
+        float prog = 1F;
+        if (root instanceof BuildTask bt) prog = bt.progress();
+        else if (top instanceof ObtainTask o && o.target() > 0) prog = Math.min(1F, count(o.item) / (float) o.target());
+        if (bar == null) {
+            bar = new net.minecraft.server.level.ServerBossEvent(Component.literal(text),
+                    net.minecraft.world.BossEvent.BossBarColor.BLUE, net.minecraft.world.BossEvent.BossBarOverlay.PROGRESS);
+        }
+        bar.setName(Component.literal(text.length() > 90 ? text.substring(0, 89) + "..." : text));
+        bar.setProgress(prog);
+        java.util.Set<ServerPlayer> want = new java.util.HashSet<>();
+        for (UUID id : new UUID[]{bot.getOwner(), boss}) {
+            if (id == null) continue;
+            ServerPlayer p = level().getServer().getPlayerList().getPlayer(id);
+            if (p != null) want.add(p);
+        }
+        for (ServerPlayer p : new java.util.ArrayList<>(bar.getPlayers())) if (!want.contains(p)) bar.removePlayer(p);
+        for (ServerPlayer p : want) if (!bar.getPlayers().contains(p)) bar.addPlayer(p);
+    }
+
+    public void clearBar() {
+        if (bar != null) { bar.removeAllPlayers(); bar = null; }
+    }
+
+    // ------------------------------------------------------------------ saved jobs (survive restarts)
+
+    private net.minecraft.nbt.ListTag pendingJobs;
+
+    /** Builds in progress or paused, written down so "continue" still works after the game restarts. */
+    public net.minecraft.nbt.ListTag saveJobs() {
+        net.minecraft.nbt.ListTag out = new net.minecraft.nbt.ListTag();
+        if (stack.peekLast() instanceof BuildTask bt && bt.source() != null) out.add(bt.source().copy());
+        for (PausedJob j : paused) if (j.root() instanceof BuildTask bt && bt.source() != null) out.add(bt.source().copy());
+        if (pendingJobs != null) for (net.minecraft.nbt.Tag t : pendingJobs) out.add(t.copy());
+        return out;
+    }
+
+    public void loadJobs(net.minecraft.nbt.ListTag jobs) {
+        if (!jobs.isEmpty()) pendingJobs = jobs.copy();
+    }
+
+    private void restoreJobs() {
+        net.minecraft.nbt.ListTag jobs = pendingJobs;
+        pendingJobs = null;
+        for (int i = jobs.size() - 1; i >= 0; i--) {
+            try {
+                BuildTask bt = rebuildJob(jobs.getCompound(i));
+                if (bt == null) continue;
+                java.util.ArrayDeque<Task> st = new java.util.ArrayDeque<>();
+                st.add(bt);
+                paused.add(0, new PausedJob(st, null, null, bot.getOwner()));
+            } catch (Exception e) {
+                BuilderBotMod.LOG.warn("Builder Bot couldn't restore a saved job", e);
+            }
+        }
+        if (!paused.isEmpty()) announceJobs = true;
+    }
+
+    private boolean announceJobs;
+
+    @Nullable
+    private BuildTask rebuildJob(net.minecraft.nbt.CompoundTag src) throws Exception {
+        String kind = src.getString("Kind");
+        BlockPos anchor = net.minecraft.nbt.NbtUtils.readBlockPos(src.getCompound("Anchor"));
+        net.minecraft.world.level.block.Rotation rot = net.minecraft.world.level.block.Rotation.valueOf(src.getString("Rotation"));
+        net.minecraft.world.level.block.Mirror mir = net.minecraft.world.level.block.Mirror.valueOf(src.getString("Mirror"));
+        java.util.List<BuildTask.Placement> pl;
+        String name;
+        if (kind.equals("file")) {
+            java.nio.file.Path f = java.nio.file.Path.of(src.getString("File"));
+            if (!java.nio.file.Files.isRegularFile(f)) return null;
+            pl = com.builderbot.Schematics.load(f, anchor, rot, mir);
+            name = f.getFileName().toString();
+        } else {
+            LearnedMachine m = bot.getMachines().get(src.getString("Machine"));
+            if (m == null) return null;
+            pl = kind.equals("copy") ? Blueprints.copyAt(m, anchor, rot) : Blueprints.inPlace(m);
+            name = kind.equals("copy") ? "a copy of " + m.name() : m.name();
+        }
+        return new BuildTask(name, pl, this).withSource(src);
+    }
+
+    public static net.minecraft.nbt.CompoundTag jobSource(String kind, String fileOrMachine, BlockPos anchor,
+                                                           net.minecraft.world.level.block.Rotation rot, net.minecraft.world.level.block.Mirror mir) {
+        net.minecraft.nbt.CompoundTag t = new net.minecraft.nbt.CompoundTag();
+        t.putString("Kind", kind);
+        t.putString(kind.equals("file") ? "File" : "Machine", fileOrMachine);
+        t.put("Anchor", net.minecraft.nbt.NbtUtils.writeBlockPos(anchor));
+        t.putString("Rotation", rot.name());
+        t.putString("Mirror", mir.name());
+        return t;
+    }
+
     /** The job it's doing right now (the bottom of its task stack), or null if idle. */
     @Nullable
     public Task currentJob() { return stack.peekLast(); }
@@ -227,6 +329,8 @@ public class BotBrain {
     }
 
     public void tick() {
+        if (bot.tickCount % 10 == 0) updateBar();
+        if (pendingJobs != null) restoreJobs();
         if (combatTick()) return; // fighting first, then back to work
         if (bot.tickCount % 10 == 0) pickUpItems(new AABB(bot.blockPosition()).inflate(1.5), null);
         if (bot.tickCount % 20 == 0) updateChunks();
@@ -408,8 +512,30 @@ public class BotBrain {
     }
 
     /** When idle: look after learned machines and empty farms on their timers. */
+    private long lastKeepCheck = -100000, lastRoutineDay = -1;
+
     private void autoJobs() {
         long now = level().getGameTime();
+        UUID oid = bot.getOwner();
+        ServerPlayer own = oid == null ? null : level().getServer().getPlayerList().getPlayer(oid);
+        if (announceJobs && own != null && own.level() == level() && own.distanceToSqr(bot) < 48 * 48) {
+            announceJobs = false;
+            boss = oid;
+            say("Welcome back! I still have an unfinished job: " + pausedJob() + ". Say \"continue\" when you want me to finish it.");
+        }
+        // morning rounds, once a day
+        long day = level().getDayTime() / 24000L, time = level().getDayTime() % 24000L;
+        if (bot.isDailyRoutine() && time < 2000 && day != lastRoutineDay) {
+            lastRoutineDay = day;
+            start(new RoutineTask(), oid);
+            return;
+        }
+        // keep-stocked list, checked every 2 minutes
+        if (!bot.getKeepStocked().isEmpty() && now - lastKeepCheck >= 2400 && !Storage.containers(this).isEmpty()) {
+            lastKeepCheck = now;
+            Map<net.minecraft.world.item.Item, Integer> d = KeepStockTask.deficits(this, bot.getKeepStocked());
+            if (!d.isEmpty()) { start(new KeepStockTask(d), oid); return; }
+        }
         int care = bot.getAutoCareMinutes();
         if (care > 0 && !bot.getMachines().isEmpty() && now - bot.lastAutoCare >= care * 1200L) {
             bot.lastAutoCare = now;

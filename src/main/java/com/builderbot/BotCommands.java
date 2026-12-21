@@ -107,6 +107,27 @@ public final class BotCommands {
                             + mods.stream().map(m -> m.getDisplayName()).filter(n -> !n.equals("Minecraft") && !n.equals("Forge")).limit(12)
                             .collect(java.util.stream.Collectors.joining(", ")) + "...");
                 })))
+                .then(Commands.literal("keep")
+                        .executes(c -> withBot(c, (bot, p) -> bot.botBrain().say(bot.getKeepStocked().isEmpty()
+                                ? "I'm not keeping anything stocked. Say \"keep 64 iron in storage\" (/bot keep <item> <count>)."
+                                : "Keeping in storage: " + bot.getKeepStocked().entrySet().stream().map(e -> e.getValue() + " " + BotBrain.name(e.getKey()))
+                                .collect(java.util.stream.Collectors.joining(", ")) + ".")))
+                        .then(Commands.argument("item", ItemArgument.item(ctx))
+                                .then(Commands.argument("count", IntegerArgumentType.integer(0, 100000))
+                                        .executes(c -> withBot(c, (bot, p) -> {
+                                            Item it = ItemArgument.getItem(c, "item").getItem();
+                                            int n = IntegerArgumentType.getInteger(c, "count");
+                                            if (n == 0) { bot.getKeepStocked().remove(it); bot.botBrain().say("I'll stop keeping " + BotBrain.name(it) + " stocked."); return; }
+                                            bot.getKeepStocked().put(it, n);
+                                            bot.botBrain().say("I'll keep " + n + " " + BotBrain.name(it) + " in your storage and top it up when it runs low (I check every 2 minutes when I'm free).");
+                                        })))))
+                .then(Commands.literal("routine")
+                        .then(Commands.literal("on").executes(c -> withBot(c, (bot, p) -> {
+                            bot.setDailyRoutine(true);
+                            bot.botBrain().say("Every morning I'll check and fix your machines, refuel burners, top up the keep-stocked list, put my stuff away and go home.");
+                        })))
+                        .then(Commands.literal("off").executes(c -> withBot(c, (bot, p) -> { bot.setDailyRoutine(false); bot.botBrain().say("No more morning rounds."); })))
+                        .then(Commands.literal("now").executes(c -> withBot(c, (bot, p) -> bot.botBrain().start(new com.builderbot.brain.RoutineTask(), p)))))
                 .then(Commands.literal("continue")
                         .executes(c -> withBot(c, (bot, p) -> resumeJob(bot, p, null)))
                         .then(Commands.argument("what", StringArgumentType.greedyString())
@@ -463,7 +484,8 @@ public final class BotCommands {
                         .executes(c -> withBot(c, (bot, p) -> {
                             LearnedMachine m = bot.getMachines().get(StringArgumentType.getString(c, "name").toLowerCase());
                             if (m == null) { bot.botBrain().say("I don't know that machine. Look at it and say \"learn <name>\" first."); return; }
-                            bot.botBrain().start(new BuildTask(m.name(), Blueprints.inPlace(m), bot.botBrain()), p);
+                            bot.botBrain().start(new BuildTask(m.name(), Blueprints.inPlace(m), bot.botBrain())
+                                    .withSource(BotBrain.jobSource("rebuild", m.name(), m.center(), Rotation.NONE, Mirror.NONE)), p);
                             bot.botBrain().say("Rebuilding '" + m.name() + "' exactly as it was.");
                         }))))
                 .then(Commands.literal("copy").then(Commands.argument("name", StringArgumentType.word()).suggests(MACHINES)
@@ -781,7 +803,10 @@ public final class BotCommands {
         BlockPos look = lookedAt(p);
         BlockPos anchor = look != null ? look.above() : p.blockPosition();
         List<BuildTask.Placement> blocks = Blueprints.copyAt(m, anchor, rotation(degrees));
-        bot.botBrain().start(new BuildTask("a copy of " + m.name(), blocks, bot.botBrain()), p);
+        BuildTask copyTask = new BuildTask("a copy of " + m.name(), blocks, bot.botBrain())
+                .withSource(BotBrain.jobSource("copy", m.name(), anchor, rotation(degrees), Mirror.NONE));
+        bot.botBrain().start(copyTask, p);
+        bot.botBrain().say(copyTask.materialReport(bot.botBrain()));
         bot.botBrain().say("Building a copy of '" + m.name() + "' here (" + blocks.size() + " blocks). I'll gather and craft what I need.");
     }
 
@@ -1063,12 +1088,13 @@ public final class BotCommands {
         }
         BotBrain brain = bot.botBrain();
         String name = file.getFileName().toString();
-        brain.start(new BuildTask(name, placements, brain), player);
+        BuildTask bt = new BuildTask(name, placements, brain).withSource(BotBrain.jobSource("file", file.toString(), anchor, rot, mir));
+        brain.start(bt, player);
         BlockPos min = placements.stream().map(BuildTask.Placement::pos).reduce(BotCommands::min).orElse(anchor);
         BlockPos max = placements.stream().map(BuildTask.Placement::pos).reduce(BotCommands::max).orElse(anchor);
         brain.setBuildArea(min, max);
         long solid = placements.stream().filter(p -> !p.state().isAir()).count();
-        brain.say("Building " + name + ": " + solid + " blocks from " + min.toShortString() + " to " + max.toShortString() + ".");
+        brain.say("Building " + name + ": " + solid + " blocks from " + min.toShortString() + " to " + max.toShortString() + ". " + bt.materialReport(brain));
         return true;
     }
 
