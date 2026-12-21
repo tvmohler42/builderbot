@@ -90,8 +90,10 @@ public class BuilderBotMod {
 
     /** Jobs don't survive a reload, so drop any chunk tickets left over from last session. */
     private void onSetup(FMLCommonSetupEvent event) {
-        event.enqueueWork(() -> ForgeChunkManager.setForcedChunkLoadingCallback(MODID, (level, helper) ->
-                new ArrayList<>(helper.getEntityTickets().keySet()).forEach(helper::removeAllTickets)));
+        // keep bots loaded across restarts (keepBotLoaded), so they wake up and carry on anywhere in the world
+        event.enqueueWork(() -> ForgeChunkManager.setForcedChunkLoadingCallback(MODID, (level, helper) -> {
+            if (!BotConfig.KEEP_BOT_LOADED.get()) new ArrayList<>(helper.getEntityTickets().keySet()).forEach(helper::removeAllTickets);
+        }));
     }
 
     private void onCreativeTab(BuildCreativeModeTabContentsEvent event) {

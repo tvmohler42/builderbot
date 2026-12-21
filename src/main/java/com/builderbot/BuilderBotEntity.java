@@ -121,6 +121,21 @@ public class BuilderBotEntity extends PathfinderMob {
 
     private int armorLevel, strengthLevel;
 
+    /** Every bot that's loaded right now, so world events (a block broken anywhere) can reach them. */
+    public static final java.util.Set<BuilderBotEntity> LOADED = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+
+    @Override
+    public void onAddedToWorld() {
+        super.onAddedToWorld();
+        if (!level().isClientSide) synchronized (LOADED) { LOADED.add(this); }
+    }
+
+    @Override
+    public void onRemovedFromWorld() {
+        super.onRemovedFromWorld();
+        synchronized (LOADED) { LOADED.remove(this); }
+    }
+
     // ---- upgrade cards: slots grow with armor level (1 to start, 6 at most)
     private final java.util.List<String> cards = new java.util.ArrayList<>();
     public java.util.List<String> getCards() { return cards; }
@@ -644,6 +659,7 @@ public class BuilderBotEntity extends PathfinderMob {
         });
         tag.put("KeepStocked", keep);
         tag.put("Jobs", botBrain.saveJobs());
+        tag.put("Ticket", botBrain.saveTicket());
         ListTag nl = new ListTag();
         for (String n : notes) nl.add(net.minecraft.nbt.StringTag.valueOf(n));
         tag.put("Notes", nl);
@@ -731,6 +747,7 @@ public class BuilderBotEntity extends PathfinderMob {
             if (it != Items.AIR) keepStocked.put(it, keep.getInt(k));
         }
         botBrain.loadJobs(tag.getList("Jobs", Tag.TAG_COMPOUND));
+        botBrain.loadTicket(tag.getCompound("Ticket"));
         notes.clear();
         for (Tag t : tag.getList("Notes", Tag.TAG_STRING)) notes.add(t.getAsString());
         queue.clear();

@@ -270,6 +270,10 @@ public final class BotCommands {
                 .then(Commands.literal("confirm").executes(c -> withBot(c, (bot, p) -> {
                     if (!bot.botBrain().confirmPreview(p)) bot.botBrain().say("There's no preview to confirm. Say \"preview <name>\" first.");
                 })))
+                .then(Commands.literal("leaveit").executes(c -> withBot(c, (bot, p) -> {
+                    int n = bot.botBrain().leaveIt();
+                    bot.botBrain().say(n == 0 ? "There's nothing I was about to fix." : "OK, I'll leave " + (n == 1 ? "it" : "those " + n + " blocks") + " and updated my plans.");
+                })))
                 .then(Commands.literal("cards")
                         .executes(c -> withBot(c, (bot, p) -> {
                             String have = bot.getCards().isEmpty() ? "none" : String.join(", ", bot.getCards());
@@ -1056,7 +1060,7 @@ public final class BotCommands {
         brain.say(sb.toString().trim());
     }
 
-    private static final java.util.Set<String> INSTANT = java.util.Set.of("stop", "come", "tp", "status", "home", "show", "upgrades", "help", "guide", "continue", "recall", "stats", "history", "queue", "notes");
+    private static final java.util.Set<String> INSTANT = java.util.Set.of("stop", "come", "tp", "status", "home", "show", "upgrades", "help", "guide", "continue", "leaveit", "recall", "stats", "history", "queue", "notes");
 
     /**
      * Something you said (voice, chat or the phone), with the quick parser's guess: "cmd || what you said".

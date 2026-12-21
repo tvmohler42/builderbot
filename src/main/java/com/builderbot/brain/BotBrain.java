@@ -132,6 +132,7 @@ public class BotBrain {
             quip("build_done");
         }
         if (!ok) quip("failed");
+        if (root instanceof BuildTask rb && rb.name().equals("repairs") && resumeAfterRepair) { resumeAfterRepair = false; resumeNext = true; }
     }
 
     private long lastQuip;
@@ -158,6 +159,43 @@ public class BotBrain {
     }
 
     private int pendingDamage;
+    private boolean resumeAfterRepair, resumeNext;
+
+    private boolean repairDue() {
+        long now = level().getGameTime();
+        for (BlockPos p : bot.getRepairs().keySet()) { Long due = repairAt.get(p); if (due == null || now >= due) return true; }
+        return false;
+    }
+    private final java.util.Map<BlockPos, Long> repairAt = new java.util.HashMap<>();
+    private final java.util.Map<BlockPos, String> repairMachine = new java.util.HashMap<>();
+    private long lastBreakNote;
+
+    /** A machine block got broken: tell the owner and fix it in 10 seconds (unless they say "leave it"). */
+    public void noteBreak(BlockPos pos, String machine, net.minecraft.world.level.block.state.BlockState want, ServerLevel l,
+                          @Nullable net.minecraft.world.entity.player.Player who) {
+        repairAt.put(pos, l.getGameTime() + 200);
+        repairMachine.put(pos, machine);
+        if (l.getGameTime() - lastBreakNote < 100) return;
+        lastBreakNote = l.getGameTime();
+        String by = who == null ? "Something" : who.getUUID().equals(bot.getOwner()) ? "You" : who.getGameProfile().getName();
+        say(by + " broke a " + want.getBlock().getName().getString() + " at " + pos.toShortString() + " in " + machine
+                + ". I'll put it back in 10 seconds (say \"leave it\" if that was on purpose).");
+    }
+
+    /** "leave it": the breaks were on purpose. Forget them and update the machines' plans. */
+    public int leaveIt() {
+        int n = 0;
+        for (BlockPos p : new java.util.ArrayList<>(repairAt.keySet())) {
+            String m = repairMachine.get(p);
+            LearnedMachine lm = m == null ? null : bot.getMachines().get(m);
+            if (lm != null) { lm.blocks().remove(p); lm.data().remove(p); }
+            bot.getRepairs().remove(p);
+            n++;
+        }
+        repairAt.clear();
+        repairMachine.clear();
+        return n;
+    }
 
     /** An explosion damaged the base: fix it once things calm down. */
     public void noteDamage(int blocks) {
@@ -431,7 +469,7 @@ public class BotBrain {
     /** Keep the 3x3 chunks around the bot loaded while it has a job, so it keeps working when you're far away. */
     private void updateChunks() {
         if (!BotConfig.KEEP_CHUNKS_LOADED.get()) return;
-        if (stack.isEmpty()) { releaseChunks(); return; }
+        if (stack.isEmpty() && !BotConfig.KEEP_BOT_LOADED.get()) { releaseChunks(); return; }
         ChunkPos cp = bot.chunkPosition();
         ResourceKey<Level> dim = level().dimension();
         if (dim.equals(ticketDim) && cp.equals(ticketCenter)) return;
@@ -439,6 +477,22 @@ public class BotBrain {
         forceArea(level(), cp, true);
         ticketDim = dim;
         ticketCenter = cp;
+    }
+
+    /** Where its chunk ticket is (saved with the bot, so a restart can clean up the old one). */
+    public net.minecraft.nbt.CompoundTag saveTicket() {
+        net.minecraft.nbt.CompoundTag t = new net.minecraft.nbt.CompoundTag();
+        if (ticketDim != null) {
+            t.putString("Dim", ticketDim.location().toString());
+            t.putLong("Chunk", ticketCenter.toLong());
+        }
+        return t;
+    }
+
+    public void loadTicket(net.minecraft.nbt.CompoundTag t) {
+        if (!t.contains("Dim")) return;
+        ticketDim = ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION, new net.minecraft.resources.ResourceLocation(t.getString("Dim")));
+        ticketCenter = new ChunkPos(t.getLong("Chunk"));
     }
 
     public void releaseChunks() {
@@ -469,6 +523,15 @@ public class BotBrain {
         if (bot.tickCount % 10 == 0) { updateBar(); showPreview(); }
         if (pendingJobs != null) restoreJobs();
         Cards.tick(this, stack.isEmpty());
+        // a machine block got broken while it's busy: pause the job, fix it, then carry on
+        if (bot.tickCount % 40 == 0 && !stack.isEmpty() && !bot.getRepairs().isEmpty() && repairDue()
+                && !(stack.peekLast() instanceof BuildTask bt0 && bt0.name().equals("repairs"))) {
+            resumeAfterRepair = true;
+            stop();
+            autoJobs();
+            return;
+        }
+        if (resumeNext) { resumeNext = false; String j = resume(boss, null); if (j != null) say("Fixed. Back to: " + j + "."); }
         if (combatTick()) return; // fighting first, then back to work
         if (bot.tickCount % 10 == 0) pickUpItems(new AABB(bot.blockPosition()).inflate(1.5), null);
         if (bot.tickCount % 20 == 0) updateChunks();
@@ -669,13 +732,25 @@ public class BotBrain {
         ServerPlayer own = oid == null ? null : level().getServer().getPlayerList().getPlayer(oid);
         // explosion damage near home: put it back
         if (!bot.getRepairs().isEmpty()) {
+            ServerLevel homeLevel = level().getServer().getLevel(bot.getHomeDim());
+            if (homeLevel != null && homeLevel != level()) { teleportHome(); return; } // repairs are back home: go there first
             java.util.List<BuildTask.Placement> fix = new java.util.ArrayList<>();
-            bot.getRepairs().forEach((p, st) -> { if (level().isLoaded(p) && level().getBlockState(p).getBlock() != st.getBlock()) fix.add(new BuildTask.Placement(p, st)); });
+            java.util.List<BlockPos> waiting = new java.util.ArrayList<>();
+            bot.getRepairs().forEach((p, st) -> {
+                Long due = repairAt.get(p);
+                if (due != null && level().getGameTime() < due) { waiting.add(p); return; }
+                if (!level().isLoaded(p)) level().getChunkSource().addRegionTicket(net.minecraft.server.level.TicketType.PORTAL, new ChunkPos(p), 1, p);
+                if (level().getBlockState(p).getBlock() != st.getBlock()) fix.add(new BuildTask.Placement(p, st));
+            });
+            java.util.Map<BlockPos, net.minecraft.world.level.block.state.BlockState> keep = new java.util.LinkedHashMap<>();
+            for (BlockPos p : waiting) keep.put(p, bot.getRepairs().get(p));
             bot.getRepairs().clear();
+            bot.getRepairs().putAll(keep);
+            fix.forEach(f -> { repairAt.remove(f.pos()); repairMachine.remove(f.pos()); });
             pendingDamage = 0;
             if (!fix.isEmpty()) {
-                say("Something blew up " + fix.size() + " blocks near home. Fixing it.");
-                start(new BuildTask("explosion repairs", fix, this), oid);
+                say("Putting back " + fix.size() + " broken block" + (fix.size() == 1 ? "" : "s") + ".");
+                start(new BuildTask("repairs", fix, this), oid);
                 return;
             }
         }

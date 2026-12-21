@@ -22,6 +22,7 @@ public final class BotConfig {
     public static final ForgeConfigSpec.IntValue TELEPORT_DISTANCE;
     public static final ForgeConfigSpec.BooleanValue ALLOW_CREATIVE;
     public static final ForgeConfigSpec.BooleanValue SHOW_PROGRESS;
+    public static final ForgeConfigSpec.BooleanValue KEEP_BOT_LOADED;
     public static final ForgeConfigSpec.ConfigValue<String> AI_KEY;
     public static final ForgeConfigSpec.ConfigValue<String> AI_MODEL;
     public static final ForgeConfigSpec.ConfigValue<String> AI_PROVIDER;
@@ -54,6 +55,9 @@ public final class BotConfig {
         BASE_SAFE_RADIUS = b.comment("The bot never digs for stone, dirt or ores this close to its home (set with /bot sethome),",
                         "and always walks at least this far from your base before starting a mining trip.")
                 .defineInRange("baseSafeRadius", 32, 8, 256);
+        KEEP_BOT_LOADED = b.comment("Keep the 3x3 chunks around each bot loaded all the time (not just while it works), so it keeps running,",
+                        "fixing machines and doing its rounds anywhere in the world, even when you're far away or in another dimension.")
+                .define("keepBotLoaded", true);
         SHOW_PROGRESS = b.comment("Show a progress bar at the top of the screen (for its owner) while the bot works.")
                 .define("showProgressBar", true);
         ALLOW_CREATIVE = b.comment("Let owners switch their bot to creative mode (/bot mode creative), where it takes anything it needs",

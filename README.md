@@ -263,6 +263,15 @@ loaded) and the nearest place to dig it up. Fetching, gathering and building tel
 
 
 
+
+### Broken blocks get put back, anywhere in the world
+
+- If anyone breaks a block that's part of one of its learned machines (or an explosion does), the bot tells you what broke and
+  where, and puts it back 10 seconds later, pausing whatever it's doing and carrying on afterwards. Broke it on purpose?
+  Say "leave it" (`/bot leaveit`) and it updates the machine's plan instead.
+- `keepBotLoaded = true` (the default) keeps the 3x3 chunks around each bot loaded all the time, and across restarts, so it
+  keeps working, fixing and doing its rounds wherever you are, even in another dimension.
+
 ### Upgrade cards
 
 Craft a card (paper on both sides, a gold nugget on top, redstone below, the card's item in the middle) and sneak +
