@@ -1603,6 +1603,9 @@ public class BotBrain {
      * Walk towards a block until within {@code reach}. Returns ARRIVED, MOVING or FAILED.
      * If walking gets stuck and teleporting is allowed, hops next to the target instead.
      */
+    private int apFlyStill = 0;
+    private double apBest = Double.MAX_VALUE;
+
     public int approach(BlockPos target, double reach) {
         Vec3 c = Vec3.atCenterOf(target);
         double r2 = reach * reach;
@@ -1625,6 +1628,7 @@ public class BotBrain {
             if (mayTeleport() && far && teleportNear(target)) {
                 return MOVING; // next tick it's within reach
             }
+            apFlyStill = 0; apBest = bot.position().distanceToSqr(c);
             if (far && mayFly()) apFly = true; // fly over instead of a long walk
             else walkTo(target);
         }
@@ -1632,7 +1636,11 @@ public class BotBrain {
         if (apFly) {
             int f = flyTowards(c, Math.max(1.5, reach - 0.5));
             if (f == FLY_BLOCKED) { apFly = false; apStill = 0; walkTo(target); } // under a roof: walk the last bit
-            if (apTicks >= 2400) { apTarget = null; land(); return FAILED; }
+            if (apTicks % 20 == 0) { // flying but not getting any closer (target sealed in rock): give up quickly
+                double dNow = bot.position().distanceToSqr(c);
+                if (dNow >= apBest - 0.25) apFlyStill += 20; else { apFlyStill = 0; apBest = dNow; }
+            }
+            if (apTicks >= 2400 || apFlyStill >= 100) { apTarget = null; apFlyStill = 0; apBest = Double.MAX_VALUE; land(); return FAILED; }
             return MOVING; // arrival is checked at the top next tick
         }
         if (apTicks % 20 == 0) {
@@ -1645,7 +1653,7 @@ public class BotBrain {
         }
         if (apStill >= 60 || apTicks >= 400) {
             if (mayTeleport() && teleportNear(target)) { apTarget = null; return MOVING; }
-            if (mayFly() && apTicks < 2400) { apFly = true; apStill = 0; return MOVING; } // can't walk there: fly
+            if (mayFly() && apTicks < 2400) { apFly = true; apStill = 0; apFlyStill = 0; apBest = bot.position().distanceToSqr(c); return MOVING; } // can't walk there: fly
             apTarget = null;
             return FAILED;
         }

@@ -99,7 +99,8 @@ public final class AreaJobs {
         BlockState air = Blocks.AIR.defaultBlockState();
 
         if (clear || flatten) {
-            int cap = clear && h != null && !dig ? h : 64, removed = 0;
+            boolean roofed = !lv.canSeeSky(at.above());               // in a cave / underground: don't dig up to the sky
+            int cap = clear && h != null && !dig ? h : roofed ? 4 : 64, removed = 0;
             for (int y = y0 + cap - 1; y >= y0; y--)                      // top-down, snaking, so it walks in rows
                 for (int x = x0; x <= x1; x++)
                     for (int zi = 0; zi < l; zi++) {
@@ -112,7 +113,7 @@ public final class AreaJobs {
                         out.put(q, air);
                         removed++;
                     }
-            parts.add("clear " + removed + " blocks" + (clear && h != null && !dig ? " up to " + h + " high" : " down to where you stand"));
+            parts.add("clear " + removed + " blocks" + (clear && h != null && !dig ? " up to " + h + " high" : roofed ? " up to 4 high (you're under a roof)" : " down to where you stand"));
         }
         if (flatten) {
             BlockState ground = material != null && !fill ? material : Blocks.DIRT.defaultBlockState();

@@ -146,6 +146,15 @@ public class BuildTask extends Task {
     private int timer = 0;
     private int placed = 0;
     private int unreachable = 0;
+    private final Set<BlockPos> deferred = new HashSet<>();
+
+    private static boolean exposed(BotBrain b, BlockPos q) {
+        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values()) {
+            BlockState n = b.level().getBlockState(q.relative(d));
+            if (n.isAir() || n.canBeReplaced()) return true;
+        }
+        return false;
+    }
     private Item obtaining;
     private boolean announced;
 
@@ -285,6 +294,11 @@ public class BuildTask extends Task {
 
         Placement p = order.get(idx);
         BlockState cur = b.level().getBlockState(p.pos());
+        // a block to remove that's sealed in on every side (buried in rock): do it last, the rest may open it up
+        if (!helper && p.state().isAir() && !cur.isAir() && !exposed(b, p.pos()) && deferred.add(p.pos()) && idx < order.size() - 1) {
+            order.add(order.remove(idx));
+            return Status.RUNNING;
+        }
         claims.put(p.pos(), new Claim(b.bot.getUUID(), b.level().getGameTime())); // mine: other bots take the next ones
 
         int a = b.approach(p.pos(), 5.0);
