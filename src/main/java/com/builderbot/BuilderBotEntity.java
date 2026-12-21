@@ -607,9 +607,9 @@ public class BuilderBotEntity extends PathfinderMob {
         tag.putString("BiggestBuild", biggestBuild);
         tag.putString("Personality", personality);
         tag.putString("Skin", getSkin());
-        CompoundTag pl = new CompoundTag();
-        places.forEach((k, v) -> pl.putLong(k, v.asLong()));
-        tag.put("Places", pl);
+        CompoundTag placesTag = new CompoundTag();
+        places.forEach((k, v) -> placesTag.putLong(k, v.asLong()));
+        tag.put("Places", placesTag);
         ListTag repairList = new ListTag();
         repairs.forEach((rp, rs) -> {
             CompoundTag r = new CompoundTag();
@@ -683,8 +683,8 @@ public class BuilderBotEntity extends PathfinderMob {
         if (tag.contains("Personality")) personality = tag.getString("Personality");
         if (tag.contains("Skin")) setSkin(tag.getString("Skin"));
         places.clear();
-        CompoundTag pl = tag.getCompound("Places");
-        for (String k : pl.getAllKeys()) places.put(k, BlockPos.of(pl.getLong(k)));
+        CompoundTag placesTag = tag.getCompound("Places");
+        for (String k : placesTag.getAllKeys()) places.put(k, BlockPos.of(placesTag.getLong(k)));
         repairs.clear();
         for (Tag t : tag.getList("Repairs", Tag.TAG_COMPOUND)) {
             CompoundTag r = (CompoundTag) t;

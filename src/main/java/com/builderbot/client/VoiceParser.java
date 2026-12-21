@@ -219,8 +219,8 @@ public final class VoiceParser {
         if (rd.find() && rd.group(1).matches(".*(fortress|bastion|temple|outpost|mansion|monument|end city|pyramid|hut|igloo|shipwreck|ancient city|stronghold).*")) {
             return Result.cmd("raid " + rd.group(1).trim());
         }
-        Matcher tr = Pattern.compile("\\b(?:trade|buy|get) (?:me )?(?:(\\d+) )?(?:a |an |some )?([a-z ]+?) (?:from|with) (?:a |the )?(?:villagers?|trader)\\b").matcher(t);
-        if (tr.find()) return Result.cmd("trade " + (tr.group(1) == null ? "" : tr.group(1) + " ") + tr.group(2).trim());
+        Matcher trd = Pattern.compile("\\b(?:trade|buy|get) (?:me )?(?:(\\d+) )?(?:a |an |some )?([a-z ]+?) (?:from|with) (?:a |the )?(?:villagers?|trader)\\b").matcher(t);
+        if (trd.find()) return Result.cmd("trade " + (trd.group(1) == null ? "" : trd.group(1) + " ") + trd.group(2).trim());
         Matcher tr2 = Pattern.compile("\\btrade for (?:(\\d+) )?(?:a |an |some )?([a-z ]+)$").matcher(t.trim());
         if (tr2.find()) return Result.cmd("trade " + (tr2.group(1) == null ? "" : tr2.group(1) + " ") + tr2.group(2).trim());
         if (has(t, "what can i buy", "villager trades", "what are they selling")) return Result.cmd("trade");
