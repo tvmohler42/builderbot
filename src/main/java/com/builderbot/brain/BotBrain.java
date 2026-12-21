@@ -468,6 +468,7 @@ public class BotBrain {
     public void tick() {
         if (bot.tickCount % 10 == 0) { updateBar(); showPreview(); }
         if (pendingJobs != null) restoreJobs();
+        Cards.tick(this, stack.isEmpty());
         if (combatTick()) return; // fighting first, then back to work
         if (bot.tickCount % 10 == 0) pickUpItems(new AABB(bot.blockPosition()).inflate(1.5), null);
         if (bot.tickCount % 20 == 0) updateChunks();

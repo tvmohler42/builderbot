@@ -270,6 +270,18 @@ public final class BotCommands {
                 .then(Commands.literal("confirm").executes(c -> withBot(c, (bot, p) -> {
                     if (!bot.botBrain().confirmPreview(p)) bot.botBrain().say("There's no preview to confirm. Say \"preview <name>\" first.");
                 })))
+                .then(Commands.literal("cards")
+                        .executes(c -> withBot(c, (bot, p) -> {
+                            String have = bot.getCards().isEmpty() ? "none" : String.join(", ", bot.getCards());
+                            bot.botBrain().say("Upgrade cards: " + have + " (" + bot.getCards().size() + "/" + bot.cardSlots() + " slots; more slots come with armor upgrades). "
+                                    + "Craft one (paper, redstone, a gold nugget and the card's item) and sneak + right-click me with it.");
+                        }))
+                        .then(Commands.literal("remove").then(Commands.argument("card", StringArgumentType.word())
+                                .suggests((ctx2, sb) -> SharedSuggestionProvider.suggest(UpgradeCardItem.TYPES, sb))
+                                .executes(c -> withBot(c, (bot, p) -> {
+                                    String card = StringArgumentType.getString(c, "card").toLowerCase();
+                                    bot.botBrain().say(bot.removeCard(card, p) ? "Took out the " + card + " card and gave it back to you." : "I don't have a " + card + " card in.");
+                                })))))
                 .then(Commands.literal("skin")
                         .executes(c -> withBot(c, (bot, p) -> {
                             StringBuilder sb = new StringBuilder("Skins: ");

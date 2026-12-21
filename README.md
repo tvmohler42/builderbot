@@ -262,6 +262,29 @@ loaded) and the nearest place to dig it up. Fetching, gathering and building tel
 
 
 
+
+### Upgrade cards
+
+Craft a card (paper on both sides, a gold nugget on top, redstone below, the card's item in the middle) and sneak +
+right-click the bot with it. Slots: 1 to start, +1 per armor level (6 max). `/bot cards` lists them,
+`/bot cards remove <card>` gives one back.
+
+| Card | Middle item | What it does |
+|---|---|---|
+| Magnet | iron ingot | pulls in dropped items within 8 blocks |
+| Auto-Deposit | hopper | empties loot into your chests when its pockets get full |
+| Smelter | furnace | smelts ores and cooks raw food in its inventory, burning its own coal or wood |
+| Compactor | piston | packs nuggets, ingots, gems, redstone, wheat and more into blocks |
+| Void | ender pearl | deletes junk (cobblestone, dirt, gravel, netherrack...) beyond 2 stacks when it's nearly full |
+| Feeder | bread | feeds you from its food when you're hungry |
+| Sorter | comparator | keeps its inventory merged and sorted |
+| Composter | composter | turns seeds, saplings, leaves and plants into bone meal |
+| Restock | chest | refills your hotbar stacks when they run low |
+| Speed | sugar | moves 30% faster |
+| Builder | bricks | places blocks twice as fast |
+
+Cards never touch items on your keep-stocked list or safety rules.
+
 ### Hand it things
 
 Right-click the bot holding any item to give it the whole stack. It tells you what it can make from it and what comes

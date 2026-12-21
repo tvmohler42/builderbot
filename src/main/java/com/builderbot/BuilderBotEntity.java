@@ -121,6 +121,39 @@ public class BuilderBotEntity extends PathfinderMob {
 
     private int armorLevel, strengthLevel;
 
+    // ---- upgrade cards: slots grow with armor level (1 to start, 6 at most)
+    private final java.util.List<String> cards = new java.util.ArrayList<>();
+    public java.util.List<String> getCards() { return cards; }
+    public boolean hasCard(String type) { return cards.contains(type); }
+    public int cardSlots() { return Math.min(6, 1 + armorLevel); }
+
+    private boolean installCard(Player player, ItemStack held) {
+        if (!(held.getItem() instanceof UpgradeCardItem card)) return false;
+        String nm = held.getHoverName().getString();
+        if (cards.contains(card.type)) { botBrain.say("I already have the " + nm + "."); return true; }
+        if (cards.size() >= cardSlots()) {
+            botBrain.say("All my card slots are full (" + cardSlots() + "; upgrading my armor gives me more). Take one out with \"/bot cards remove <card>\".");
+            return true;
+        }
+        cards.add(card.type);
+        if (!player.isCreative()) held.shrink(1);
+        applyStats();
+        level().playSound(null, blockPosition(), net.minecraft.sounds.SoundEvents.ARMOR_EQUIP_NETHERITE, net.minecraft.sounds.SoundSource.NEUTRAL, 1F, 1.3F);
+        botBrain.say("Installed the " + nm + " (" + cards.size() + "/" + cardSlots() + " slots).");
+        return true;
+    }
+
+    public boolean removeCard(String type, Player to) {
+        if (!cards.remove(type)) return false;
+        applyStats();
+        var item = BuilderBotMod.CARDS.get(type);
+        if (item != null) {
+            ItemStack st = new ItemStack(item.get());
+            if (!to.getInventory().add(st)) to.drop(st, false);
+        }
+        return true;
+    }
+
     // ---- looks: which robot skin it wears (synced to players so they see it)
     private static final net.minecraft.network.syncher.EntityDataAccessor<String> SKIN =
             net.minecraft.network.syncher.SynchedEntityData.defineId(BuilderBotEntity.class, net.minecraft.network.syncher.EntityDataSerializers.STRING);
@@ -159,6 +192,7 @@ public class BuilderBotEntity extends PathfinderMob {
         setBase(Attributes.KNOCKBACK_RESISTANCE, Math.min(1.0D, 0.3D + armorLevel * 0.14D));
         setBase(Attributes.ATTACK_DAMAGE, ATTACK + strengthLevel * 3.8D);
         setBase(Attributes.ATTACK_KNOCKBACK, 0.5D + strengthLevel * 0.2D);
+        setBase(Attributes.MOVEMENT_SPEED, cards.contains("speed") ? 0.34D * 1.3D : 0.34D);
         if (getHealth() > getMaxHealth()) setHealth(getMaxHealth());
     }
 
@@ -376,6 +410,7 @@ public class BuilderBotEntity extends PathfinderMob {
         }
 
         // Upgrade materials: right-click it holding the next level's material (iron blocks, diamonds, netherite...)
+        if (!client && player instanceof ServerPlayer && player.isShiftKeyDown() && installCard(player, held)) return InteractionResult.SUCCESS;
         if (!client && player instanceof ServerPlayer && player.isShiftKeyDown() && tryUpgradeFromHand(player, held)) return InteractionResult.SUCCESS;
 
         // Create schematic: sneak-click (or a schematic that isn't placed yet) = learn that machine and find it;
@@ -597,6 +632,9 @@ public class BuilderBotEntity extends PathfinderMob {
         machines.values().forEach(m -> ml.add(m.save()));
         tag.put("Machines", ml);
         tag.putInt("ArmorLevel", armorLevel);
+        ListTag cardTag = new ListTag();
+        for (String c : cards) cardTag.add(net.minecraft.nbt.StringTag.valueOf(c));
+        tag.put("Cards", cardTag);
         tag.putBoolean("CreativeMode", creativeMode);
         tag.putBoolean("DailyRoutine", dailyRoutine);
         CompoundTag keep = new CompoundTag();
@@ -682,6 +720,8 @@ public class BuilderBotEntity extends PathfinderMob {
     public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
         armorLevel = Math.min(MAX_LEVEL, tag.getInt("ArmorLevel"));
+        cards.clear();
+        for (Tag t : tag.getList("Cards", Tag.TAG_STRING)) cards.add(t.getAsString());
         creativeMode = tag.getBoolean("CreativeMode");
         dailyRoutine = tag.getBoolean("DailyRoutine");
         keepStocked.clear();

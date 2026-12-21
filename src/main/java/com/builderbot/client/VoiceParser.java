@@ -218,6 +218,7 @@ public final class VoiceParser {
             Result inner = parse(cw.group(1));
             if (inner.command() != null) return Result.cmd("crew " + inner.command());
         }
+        if (has(t, "your cards", "upgrade cards", "what cards")) return Result.cmd("cards");
         if (has(t, "self test", "selftest", "check yourself", "run a test", "diagnose yourself")) return Result.cmd("selftest");
         if (has(t, "scout", "look around for", "find structures", "explore the area")) return Result.cmd("scout");
         if (has(t, "places you know", "what have you found", "what did you find")) return Result.cmd("places");

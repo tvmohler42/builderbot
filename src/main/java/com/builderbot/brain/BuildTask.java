@@ -270,7 +270,9 @@ public class BuildTask extends Task {
 
         if (p.state().isAir()) { idx++; return Status.RUNNING; }
 
-        if (++timer < BotConfig.PLACE_DELAY.get()) return Status.RUNNING;
+        int delay = BotConfig.PLACE_DELAY.get();
+        if (b.bot.hasCard("builder")) delay = Math.max(1, delay / 2); // Builder Card: twice as fast
+        if (++timer < delay) return Status.RUNNING;
         timer = 0;
 
         boolean free = isFreeHalf(p.state());

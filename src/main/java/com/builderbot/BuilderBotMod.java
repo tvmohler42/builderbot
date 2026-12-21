@@ -63,6 +63,12 @@ public class BuilderBotMod {
     public static final RegistryObject<Item> REMOTE = ITEMS.register("bot_remote",
             () -> new BotRemoteItem(new Item.Properties()));
 
+    /** Upgrade cards, by type ("magnet", "smelter"...). */
+    public static final java.util.Map<String, RegistryObject<Item>> CARDS = new java.util.LinkedHashMap<>();
+    static {
+        for (String t : UpgradeCardItem.TYPES) CARDS.put(t, ITEMS.register("card_" + t, () -> new UpgradeCardItem(t, new Item.Properties())));
+    }
+
     public BuilderBotMod() {
         BotNetwork.register();
         IEventBus modBus = FMLJavaModLoadingContext.get().getModEventBus();
@@ -94,6 +100,7 @@ public class BuilderBotMod {
         }
         if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) {
             event.accept(REMOTE);
+            CARDS.values().forEach(c -> event.accept(c.get()));
         }
     }
 }
