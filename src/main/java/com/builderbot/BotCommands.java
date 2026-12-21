@@ -454,7 +454,57 @@ public final class BotCommands {
         registerHomeAndMachines(d);
         // anything else after /bot goes to the AI brain (or a friendly "didn't understand")
         d.register(Commands.literal("bot").then(Commands.argument("anything", StringArgumentType.greedyString())
-                .executes(c -> withBot(c, (bot, p) -> com.builderbot.ai.AiBrain.ask(bot, p, StringArgumentType.getString(c, "anything"))))));
+                .executes(c -> withBot(c, (bot, p) -> understand(bot, p, StringArgumentType.getString(c, "anything"))))));
+        // Minecraft locks onto a command word ("get", "protect"...) and errors if the rest isn't exact.
+        // So every command also takes plain words after it: "/bot get me food", "/bot protect me", "/bot stop please".
+        var botNode = d.getRoot().getChild("bot");
+        if (botNode != null) for (var child : new java.util.ArrayList<>(botNode.getChildren())) {
+            if (!(child instanceof com.mojang.brigadier.tree.LiteralCommandNode<CommandSourceStack> lit) || lit.getChild("words") != null) continue;
+            String word = lit.getLiteral();
+            lit.addChild(Commands.argument("words", StringArgumentType.greedyString())
+                    .executes(c -> withBot(c, (bot, p) -> understand(bot, p, word + " " + StringArgumentType.getString(c, "words")))).build());
+        }
+    }
+
+    private static final ThreadLocal<Boolean> IN_FALLBACK = new ThreadLocal<>();
+
+    /**
+     * "/bot get me food", "/bot take me to a village", "/bot help me survive": plain sentences are worked out by the
+     * bot's own word rules first (the same ones voice uses - fast, free, no AI), and only go to the AI brain if those
+     * don't understand them.
+     */
+    private static void understand(BuilderBotEntity bot, ServerPlayer p, String text) {
+        if (Boolean.TRUE.equals(IN_FALLBACK.get())) { com.builderbot.ai.AiBrain.ask(bot, p, text); return; }
+        com.builderbot.client.VoiceParser.Result r = null;
+        java.util.List<String> names = new java.util.ArrayList<>();
+        for (ServerPlayer sp : p.getServer().getPlayerList().getPlayers()) names.add(sp.getGameProfile().getName());
+        com.builderbot.client.VoiceParser.SERVER_PLAYERS.set(names);
+        com.builderbot.client.VoiceParser.SERVER_ME.set(p.getGameProfile().getName());
+        try {
+            r = com.builderbot.client.VoiceParser.parse(text, bot.getName().getString());
+        } catch (Throwable t) {
+            BuilderBotMod.LOG.warn("Builder Bot couldn't parse \"{}\"", text, t);
+        } finally {
+            com.builderbot.client.VoiceParser.SERVER_PLAYERS.remove();
+            com.builderbot.client.VoiceParser.SERVER_ME.remove();
+        }
+        if (r != null && r.command() != null) {
+            java.util.UUID prev = REMOTE_TARGET.get();
+            REMOTE_TARGET.set(bot.getUUID());
+            IN_FALLBACK.set(true);
+            try {
+                p.getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "bot " + r.command());
+            } finally {
+                IN_FALLBACK.remove();
+                REMOTE_TARGET.set(prev);
+            }
+            return;
+        }
+        if (r != null && r.error() != null && !com.builderbot.ai.AiBrain.enabled()) {
+            bot.botBrain().say(r.error() + ". Try /bot help for what I can do.");
+            return;
+        }
+        com.builderbot.ai.AiBrain.ask(bot, p, text);
     }
 
     /** Set by the phone's network packet so commands go to the linked bot, wherever it is. */
@@ -548,7 +598,16 @@ public final class BotCommands {
                     for (String line : GuideBook.HELP) c.getSource().sendSuccess(() -> BotBrain.tagged("Help", line), false);
                     return 1;
                 }).then(Commands.argument("who", StringArgumentType.greedyString())
-                        .executes(c -> withBot(c, (bot, p) -> assist(bot, p, StringArgumentType.getString(c, "who"))))))
+                        .executes(c -> withBot(c, (bot, p) -> {
+                            String who = StringArgumentType.getString(c, "who").trim();
+                            if (who.matches("(?i)(me|us|myself|please|me please|me out)")) {
+                                for (String line : GuideBook.HELP) p.sendSystemMessage(BotBrain.tagged("Help", line));
+                                bot.botBrain().say("Say what you need in plain words, like \"/bot get me food\" or \"/bot help me survive\". Or \"/bot what should I do next\".");
+                                return;
+                            }
+                            if (who.toLowerCase().startsWith("me ")) { understand(bot, p, "help " + who); return; }
+                            assist(bot, p, who);
+                        }))))
                 .then(Commands.literal("assist").then(Commands.argument("who", StringArgumentType.greedyString())
                         .executes(c -> withBot(c, (bot, p) -> assist(bot, p, StringArgumentType.getString(c, "who"))))))
                 .then(Commands.literal("guide").executes(c -> {
@@ -1317,8 +1376,7 @@ public final class BotCommands {
         String cmd = i >= 0 ? raw.substring(0, i).trim() : "";
         String text = i >= 0 ? raw.substring(i + 4).trim() : raw.trim();
         String first = cmd.isEmpty() ? "" : cmd.split(" ")[0];
-        boolean ai = com.builderbot.ai.AiBrain.everything();
-        if (!cmd.isEmpty() && (!ai || INSTANT.contains(first))) {
+        if (!cmd.isEmpty()) {
             java.util.UUID prev = REMOTE_TARGET.get();
             REMOTE_TARGET.set(bot.getUUID());
             try {
@@ -1328,8 +1386,7 @@ public final class BotCommands {
             }
             return;
         }
-        com.builderbot.ai.AiBrain.ask(bot, p, text + (cmd.isEmpty() ? "" : "\n(The quick parser thought this means the command: " + cmd
-                + ". Use it if it fits, or do something better.)"));
+        com.builderbot.ai.AiBrain.ask(bot, p, text);
     }
 
     /**

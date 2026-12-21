@@ -121,14 +121,30 @@ public final class VoiceParser {
         return r;
     }
 
+    /**
+     * Who's online and who "me" is. The server sets these while parsing a typed /bot sentence; on the client they
+     * come from the client's player list. (Keeps this class safe to use on a dedicated server.)
+     */
+    public static final ThreadLocal<List<String>> SERVER_PLAYERS = new ThreadLocal<>();
+    public static final ThreadLocal<String> SERVER_ME = new ThreadLocal<>();
+
+    private static List<String> onlineNames() {
+        List<String> s = SERVER_PLAYERS.get();
+        return s != null ? s : ClientNames.online();
+    }
+
+    @Nullable
+    private static String myName() {
+        return SERVER_PLAYERS.get() != null ? SERVER_ME.get() : ClientNames.me();
+    }
+
     /** An online player's name in the sentence (allowing a small speech-recognition slip), not your own. */
     @Nullable
     private static String findPlayer(String t) {
-        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
-        if (mc.getConnection() == null || mc.player == null) return null;
-        String me = mc.player.getGameProfile().getName().toLowerCase();
-        for (net.minecraft.client.multiplayer.PlayerInfo info : mc.getConnection().getOnlinePlayers()) {
-            String name = info.getProfile().getName();
+        String meName = myName();
+        if (meName == null) return null;
+        String me = meName.toLowerCase();
+        for (String name : onlineNames()) {
             String n = name.toLowerCase();
             if (n.equals(me)) continue;
             if (t.contains(" " + n + " ") || t.contains(" " + n + "'s ")) return name;
@@ -147,13 +163,8 @@ public final class VoiceParser {
 
     /** Match a spoken name to an online player's exact username (so "steve" -> "Steve_123" if that's close). */
     private static String realName(String spoken) {
-        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
-        if (mc.getConnection() != null) {
-            for (net.minecraft.client.multiplayer.PlayerInfo info : mc.getConnection().getOnlinePlayers()) {
-                String n = info.getProfile().getName();
-                if (n.equalsIgnoreCase(spoken) || distance(n.toLowerCase(), spoken) <= 1 || n.toLowerCase().startsWith(spoken)) return n;
-            }
-        }
+        for (String n : onlineNames())
+            if (n.equalsIgnoreCase(spoken) || distance(n.toLowerCase(), spoken) <= 1 || n.toLowerCase().startsWith(spoken)) return n;
         return spoken;
     }
 
@@ -194,6 +205,7 @@ public final class VoiceParser {
             String what = tm.group(1).trim();
             return Result.cmd((low.contains("point me") ? "pointme " : "takeme ") + what);
         }
+        if (bare.matches("(help|help me|i need help|what can you do|what do you do|commands|how do i use you|how does this work|what can i say)")) return Result.cmd("help");
         if (low.matches(".*\\b(stop guarding|don't guard|dont guard|guard off|stop protecting)\\b.*")) return Result.cmd("guard off");
         if (low.matches(".*\\b(unprotect|remove (the )?protection)\\b.*")) return Result.cmd("unprotect");
         if (low.matches(".*\\b(guard|defend|patrol|keep (people|players|them) out)\\b.*")) return Result.cmd("guard on");
@@ -239,8 +251,8 @@ public final class VoiceParser {
             if (java.util.Arrays.asList("classic", "copper", "iron", "gold", "diamond", "netherite").contains(w)) return Result.cmd("skin " + w);
             if (!Set.of("my", "the", "a", "your").contains(w)) return Result.cmd("skin player " + w);
         }
-        if (has(t, "look like me", "wear my skin", "use my skin") && net.minecraft.client.Minecraft.getInstance().player != null) {
-            return Result.cmd("skin player " + net.minecraft.client.Minecraft.getInstance().player.getGameProfile().getName());
+        if (has(t, "look like me", "wear my skin", "use my skin") && myName() != null) {
+            return Result.cmd("skin player " + myName());
         }
         Matcher sk2 = Pattern.compile("\\blook like ([a-z0-9_]{3,16})$").matcher(t.trim());
         if (sk2.find() && !Set.of("me", "you", "a robot").contains(sk2.group(1))) return Result.cmd("skin player " + sk2.group(1));
