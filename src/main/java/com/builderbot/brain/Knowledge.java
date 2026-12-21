@@ -16,6 +16,30 @@ public final class Knowledge {
 
     // Format: "## Chapter: Title | key, key phrase, ..." then the text (blank lines = paragraph breaks).
     private static final String DATA = """
+## Basics: How to play | how to play, how do i play, basics, beginner, new to minecraft, the goal, what is the goal, how does survival work
+There's no single goal: stay alive, gather resources, build a home, and get stronger. The "ending" is beating the Ender Dragon, but most people just build and explore.
+Every day is about 10 minutes: the day is safe, the night is when monsters come out.
+## Basics: Hearts and hunger | hearts, health, hunger bar, drumsticks, heal, healing, health bar
+Hearts are your health: at zero you die, drop your items and respawn at your bed (or the world spawn). The drumsticks are hunger: they drop as you move.
+Keep hunger above 9 bars and you heal by yourself. Below 3 you can't sprint. At zero you slowly starve. Eat by holding food and holding right-click.
+## Basics: First tools step by step | first tools, crafting basics, how to craft, crafting table, planks, sticks, wooden pickaxe, how to make tools
+Punch a tree (hold left click) for about 5 logs. In your inventory's 2x2 grid, 1 log makes 4 planks; 4 planks make a crafting table; 2 planks stacked make sticks.
+At the crafting table: pickaxe = 3 across the top + 2 sticks down the middle. Axe = 3 in an L + 2 sticks. Sword = 2 stacked + 1 stick. Shovel = 1 + 2 sticks. Make a wooden pickaxe, mine about 20 stone (cobblestone), then make the stone versions.
+## Basics: Furnace and cooking | furnace, cooking, cook, smelt, smelting, charcoal, torch, torches
+A furnace is 8 cobblestone in a ring. Put the thing to cook on top and fuel (coal, charcoal, logs, planks) on the bottom. Cooked meat is much better than raw.
+Smelting logs makes charcoal. A torch is a stick with coal or charcoal on top: torches stop monsters spawning near them.
+## Basics: Surviving the night | survive the night, night time, monsters at night, where to hide, zombies, what comes out at night
+At night monsters spawn in the dark: zombies walk at you, skeletons shoot arrows, creepers sneak up and explode, spiders climb walls.
+Hide: dig 3 blocks into a hill and put a block behind you, or build a small hut out of anything and put a torch inside. Craft and smelt while you wait. A bed (3 wool + 3 planks) skips the night and sets where you respawn: get one early.
+## Basics: Getting stronger | getting stronger, progression, tiers, what next, upgrade tools, stone to iron
+Tools go wood, stone, iron, diamond, netherite. Each mines the next: stone mines iron, iron mines diamonds, diamond mines obsidian.
+Iron is the big early goal: iron ore is tan stone with orange specks. Smelt it into ingots for an iron pickaxe, sword, armor, a shield (iron + planks) and a bucket (3 iron in a V). Water from a bucket placed as you land cancels fall damage.
+## Basics: Building your first base | first base, base, home, build a house, where to live, chest, storage
+Build a house with a door so mobs can't walk in, and light it inside and out. Chests (8 planks in a ring) hold your stuff. Keep a crafting table, a furnace, chests and your bed inside. Write down your coordinates (F3) so you can find it again.
+## Basics: Dying | dying, i died, lost my stuff, death, items disappear
+When you die you drop everything where you died, and it disappears after 5 minutes: hurry back. With keepInventory on (a game rule) you keep everything.
+## Basics: Golden rules | golden rules, rules, tips, survival tips, most important
+1. Get a bed early. 2. Never go anywhere without food. 3. Light everything up. 4. Never dig straight down (or straight up). 5. Run from creepers, or hit them and back up. 6. Iron armor and a shield change everything.
 ## Survival: Your first day | first day, day one, start, beginning, new world, just spawned, what do i do first
 Punch a tree for 4-5 logs, turn them into planks and make a crafting table and some sticks. Make a wooden pickaxe, mine about 10 stone, then make stone tools: pickaxe, axe, sword and shovel.
 Before dark: collect food (kill a couple of animals, grab apples), make a furnace from 8 cobblestone, and find or dig a shelter. Torches are a stick plus coal or charcoal.
@@ -194,6 +218,7 @@ Lay track, place a station, put bogeys on the track (use train casing), build th
         if (t.matches("(enchant|enchantments?)")) return "Enchanting";
         if (t.matches("(potions?|brew)")) return "Brewing";
         if (t.matches("(fighting|mobs?|monsters?)")) return "Combat";
+        if (t.matches("(the basics|basic|how to play|playing|minecraft|survival basics|beginner)")) return "Basics";
         if (t.matches("(farms?)")) return "Farming";
         if (t.matches("(the end|ender dragon fight)")) return "End";
         return null;

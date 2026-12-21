@@ -231,7 +231,7 @@ public final class VoiceParser {
         if (has(low, "tips off", "no more tips", "stop the tips", "stop tips")) return Result.cmd("tips off");
         if (has(low, "tips on")) return Result.cmd("tips on");
         Matcher tc = Pattern.compile("\\b(?:teach me(?: about| how to)?|tell me about|how do i|how do you|how to|how can i|tips (?:for|on|about)|what do you know about|explain) (.+)").matcher(low);
-        if (tc.find()) return Result.cmd("teach " + tc.group(1).trim());
+        if (tc.find()) return Result.cmd("teach " + tc.group(0).trim()); // whole question: "how do i play" finds the Basics
         if (bare.matches("(help|help me|i need help|what can you do|what do you do|commands|how do i use you|how does this work|what can i say)")) return Result.cmd("help");
         if (low.matches(".*\\b(stop guarding|don't guard|dont guard|guard off|stop protecting)\\b.*")) return Result.cmd("guard off");
         if (low.matches(".*\\b(unprotect|remove (the )?protection)\\b.*")) return Result.cmd("unprotect");

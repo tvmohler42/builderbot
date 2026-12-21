@@ -1180,7 +1180,9 @@ public final class BotCommands {
     /** "teach me enchanting", "how do I fight a blaze", "tips for the nether". */
     private static void teach(BuilderBotEntity bot, ServerPlayer p, String words) {
         BotBrain b = bot.botBrain();
-        String w = words.toLowerCase().replaceAll("^(me |about |me about |us )+", "").replaceAll("\\?$", "").trim();
+        String full = words.toLowerCase().replaceAll("\\?$", "").trim();
+        String w = full.replaceAll("^(teach me how to |teach me about |teach me |tell me about |how do i |how do you |how to |how can i |tips (for|on|about) |what do you know about |explain )", "")
+                .replaceAll("^(me |about |me about |us )+", "").trim();
         if (w.isEmpty()) {
             b.say("My handbook chapters: " + String.join(", ", com.builderbot.brain.Knowledge.chapters())
                     + ". Say \"teach me <chapter>\", ask \"how do I ...\", or \"/bot handbook <chapter>\" for the book.");
@@ -1200,7 +1202,8 @@ public final class BotCommands {
                     + ". Ask about any of them, or \"/bot handbook " + chapter.toLowerCase() + "\" for the whole chapter as a book.");
             return;
         }
-        var hits = com.builderbot.brain.Knowledge.search(w, 2);
+        var hits = com.builderbot.brain.Knowledge.search(full, 2);
+        if (hits.isEmpty()) hits = com.builderbot.brain.Knowledge.search(w, 2);
         if (!hits.isEmpty()) {
             var e = hits.get(0);
             b.say(e.title() + ": " + e.text());

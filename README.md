@@ -303,7 +303,9 @@ local; the AI brain gets a `minecraft_knowledge` tool and the current progress f
 
 ### The bot's handbook, recipes and built-in crafting table
 
-- **Handbook** (written in its own words, covering what the official guide books cover, plus Create): survival, ore
+- **Handbook** (written in its own words, covering what the official guide books cover, plus Create): the basics
+  ("how do I play": hearts and hunger, first tools step by step, furnace, surviving the night, getting stronger, a
+  first base, dying, the golden rules), survival, ore
   heights, farming, redstone, combat and every mob, enchanting, brewing, the Nether, the End, oceans, building.
   "teach me enchanting", "how do I fight a blaze", "tips for the nether", `/bot teach <anything>`,
   `/bot handbook <chapter>` for a written book. It drops a tip when it fits (first Nether trip, a creeper close by,
