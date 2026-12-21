@@ -294,7 +294,7 @@ public class BotGameTests {
         var b = bot(h);
         give(b, Items.BIRCH_PLANKS, 9);
         List<BuildTask.Placement> pl = new java.util.ArrayList<>();
-        for (int x = 0; x < 3; x++) for (int z = 0; z < 3; z++) pl.add(new BuildTask.Placement(h.absolutePos(at(10 + x, 0, 10 + z)), Blocks.DARK_OAK_PLANKS.defaultBlockState(), null));
+        for (int x = 0; x < 3; x++) for (int z = 0; z < 3; z++) pl.add(new BuildTask.Placement(h.absolutePos(at(10 + x, 0, 10 + z)), Blocks.CRIMSON_PLANKS.defaultBlockState(), null));
         b.botBrain().start(new BuildTask("swap test", pl, b.botBrain()), (UUID) null);
         b.botBrain().localOnly = true; // no trips to a far dark forest: it has to make do with what it has
         h.succeedWhen(() -> {
@@ -469,7 +469,7 @@ public class BotGameTests {
             check(h, left == 0, left + " blocks left; lead: " + doing(lead) + " | helper: " + doing(helper));
             int used = (128 - lead.botBrain().count(Items.COBBLESTONE)) + (128 - helper.botBrain().count(Items.COBBLESTONE));
             check(h, used <= 128 + 4, "the crew used " + used + " cobblestone for 128 blocks; placed: lead " + lead.getStats().get("blocks_placed")
-                    + ", helper " + helper.getStats().get("blocks_placed") + "; lead has " + held(lead) + " helper has " + held(helper)
+                    + ", helper " + helper.getStats().get("blocks_placed") + "; lead has " + held(lead) + " helper has " + held(helper) + "; lead stats " + lead.getStats() + " helper stats " + helper.getStats() + " lead history " + lead.getHistory()
                     + "; items on the ground: " + h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, new net.minecraft.world.phys.AABB(h.absolutePos(at(0, -2, 0))).inflate(40)).stream().mapToInt(e -> e.getItem().getCount()).sum());
             check(h, helper.botBrain().count(Items.COBBLESTONE) < 128, "the helper never placed anything");
         });
