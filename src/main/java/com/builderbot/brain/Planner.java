@@ -78,6 +78,25 @@ public final class Planner {
         Ores.invalidate();
     }
 
+    /** What can be made using this item as an ingredient (results, most useful-looking first). */
+    public static List<Item> usesOf(ServerLevel level, Item item) {
+        if (index == null) buildIndex(level);
+        java.util.LinkedHashSet<Item> out = new java.util.LinkedHashSet<>();
+        ItemStack probe = new ItemStack(item);
+        for (Map.Entry<Item, List<Option>> e : index.entrySet()) {
+            if (e.getKey() == item) continue;
+            for (Option o : e.getValue()) {
+                boolean uses = false;
+                for (Ingredient ing : o.inputs()) if (ing.test(probe)) { uses = true; break; }
+                if (uses) { out.add(e.getKey()); break; }
+            }
+        }
+        List<Item> list = new ArrayList<>(out);
+        // things that need few other ingredients first (e.g. smelting debris before a big recipe that uses it)
+        list.sort(java.util.Comparator.comparingInt(it -> index.getOrDefault(it, List.of()).stream().mapToInt(o -> o.inputs().size()).min().orElse(9)));
+        return list;
+    }
+
     public static List<Option> options(ServerLevel level, Item item) {
         if (index == null) buildIndex(level);
         return index.getOrDefault(item, List.of());

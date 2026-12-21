@@ -365,7 +365,7 @@ public final class BotCommands {
                             bot.botBrain().say("Survival mode: I'll mine, craft and collect everything myself.");
                         }))))
                 .then(Commands.literal("upgrades").executes(c -> withBot(c, (bot, p) -> bot.botBrain().say(bot.upgradeSummary()
-                        + " Hand me the material (right-click me with it), or say \"upgrade armor\" / \"upgrade strength\" and I'll fetch or make it myself."))))
+                        + " Sneak + right-click me holding the material, or say \"upgrade armor\" / \"upgrade strength\" and I'll fetch or make it myself."))))
                 .then(Commands.literal("upgrade")
                         .then(Commands.literal("armor").executes(c -> withBot(c, (bot, p) -> bot.botBrain().start(new com.builderbot.brain.UpgradeTask(true), p))))
                         .then(Commands.literal("strength").executes(c -> withBot(c, (bot, p) -> bot.botBrain().start(new com.builderbot.brain.UpgradeTask(false), p)))))

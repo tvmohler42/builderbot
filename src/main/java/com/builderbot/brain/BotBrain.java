@@ -164,6 +164,26 @@ public class BotBrain {
         pendingDamage += blocks;
     }
 
+    // ------------------------------------------------------------------ handed items
+
+    /** You handed it something: say what it can turn that into (and what comes after), e.g. debris -> scrap -> netherite ingot. */
+    public void whatCanIMake(Item item, int count) {
+        java.util.List<Item> uses = Planner.usesOf(level(), item);
+        String got = "Thanks for the " + count + " " + name(item) + ".";
+        if (uses.isEmpty()) { say(got + " I'll keep it safe."); return; }
+        java.util.List<String> ideas = new java.util.ArrayList<>();
+        for (Item u : uses.subList(0, Math.min(3, uses.size()))) {
+            java.util.List<Item> next = Planner.usesOf(level(), u);
+            ideas.add(name(u) + (next.isEmpty() ? "" : " (then " + next.stream().limit(2).map(BotBrain::name).collect(java.util.stream.Collectors.joining(" or ")) + ")"));
+        }
+        Item best = uses.get(0);
+        java.util.List<Item> after = Planner.usesOf(level(), best);
+        if (!after.isEmpty() && (name(item).toLowerCase().contains("debris") || name(best).toLowerCase().contains("scrap"))) best = after.get(0);
+        String id = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(best).toString();
+        say(got + " I can make " + String.join(", ", ideas) + (uses.size() > 3 ? " and " + (uses.size() - 3) + " more things" : "")
+                + ". Say \"craft " + name(best).toLowerCase() + "\" (/bot craft " + id + " 1) and I'll get anything else it needs.");
+    }
+
     // ------------------------------------------------------------------ hologram preview
 
     private java.util.List<BuildTask.Placement> preview;

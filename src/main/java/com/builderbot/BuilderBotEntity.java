@@ -376,7 +376,7 @@ public class BuilderBotEntity extends PathfinderMob {
         }
 
         // Upgrade materials: right-click it holding the next level's material (iron blocks, diamonds, netherite...)
-        if (!client && player instanceof ServerPlayer && tryUpgradeFromHand(player, held)) return InteractionResult.SUCCESS;
+        if (!client && player instanceof ServerPlayer && player.isShiftKeyDown() && tryUpgradeFromHand(player, held)) return InteractionResult.SUCCESS;
 
         // Create schematic: sneak-click (or a schematic that isn't placed yet) = learn that machine and find it;
         // a placed (deployed) schematic = build it right where you positioned it.
@@ -384,6 +384,18 @@ public class BuilderBotEntity extends PathfinderMob {
             if (!client && player instanceof ServerPlayer sp) {
                 if (player.isShiftKeyDown()) BotCommands.learnFromCreateSchematic(this, sp, held); // sneak: learn that machine
                 else BotCommands.buildFromCreateSchematic(this, sp, held);                         // build it where you placed it
+            }
+            return InteractionResult.sidedSuccess(client);
+        }
+
+        // holding anything else: hand it over (sneak to open the inventory instead)
+        if (!held.isEmpty() && !player.isShiftKeyDown()) {
+            if (!client) {
+                ItemStack given = held.copy();
+                botBrain.add(given);
+                if (!player.isCreative()) held.setCount(0);
+                botBrain.setBoss(player.getUUID());
+                botBrain.whatCanIMake(given.getItem(), given.getCount());
             }
             return InteractionResult.sidedSuccess(client);
         }

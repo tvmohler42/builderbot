@@ -217,7 +217,7 @@ You can also use an OpenAI key: set `aiProvider = "openai"`, `aiApiKey = "sk-...
 
 ### Upgrades: make it tougher and stronger
 
-It starts as a sturdy helper (60 health, 6 damage) and gets stronger with upgrades. Right-click it holding the
+It starts as a sturdy helper (60 health, 6 damage) and gets stronger with upgrades. Sneak + right-click it holding the
 material for the next level, or say "upgrade armor" / "upgrade strength" and it fetches or makes the material itself
 (from your approved chests, crafting or mining). `/bot upgrades` shows its levels and what's next.
 
@@ -260,6 +260,14 @@ loaded) and the nearest place to dig it up. Fetching, gathering and building tel
 
 
 
+
+
+### Hand it things
+
+Right-click the bot holding any item to give it the whole stack. It tells you what it can make from it and what comes
+after, e.g. hand it ancient debris: "I can make Netherite Scrap (then Netherite Ingot)... say craft netherite ingot", and it
+smelts the debris, gets the gold and crafts the ingot. Empty hand opens its inventory; sneak + right-click with an item
+also opens the inventory (or upgrades it, if you're holding the next upgrade's material).
 
 ### Crews, bot shop, schematic downloads, self-test
 
