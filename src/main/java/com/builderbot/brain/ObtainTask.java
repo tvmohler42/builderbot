@@ -81,7 +81,7 @@ public class ObtainTask extends Task {
             choiceIdx = 0;
         }
         // nothing around here has the raw material (no trees, no sheep, no sand)? go get it from where it is
-        if (choiceIdx >= choices.size() && !tripTried && b.mayTeleport() && !b.bot.isCreativeMode() && !b.onTrip()) {
+        if (choiceIdx >= choices.size() && !tripTried && !b.localOnly && b.mayTeleport() && !b.bot.isCreativeMode() && !b.onTrip()) {
             tripTried = true;
             Item raw = Planner.rootMissing(b, item);
             if (raw != null && FarTripTask.biomesFor(raw) != null) {
