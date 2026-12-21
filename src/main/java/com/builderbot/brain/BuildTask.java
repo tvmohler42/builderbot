@@ -333,6 +333,8 @@ public class BuildTask extends Task {
             if (breakProgress % 4 == 0) b.bot.swing(InteractionHand.MAIN_HAND);
             b.level().destroyBlockProgress(b.bot.getId(), p.pos(), Math.min(9, breakProgress * 10 / breakNeed));
             if (++breakProgress >= breakNeed) {
+                b.bot.stat("cleared_" + net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(cur.getBlock()).getPath()
+                        + (p.state().isAir() ? "" : "_for_" + net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(p.state().getBlock()).getPath()), 1);
                 b.breakBlock(p.pos(), tool);
                 breaking = null;
                 if (p.state().isAir()) idx++;
