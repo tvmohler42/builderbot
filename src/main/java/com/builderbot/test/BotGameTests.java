@@ -54,8 +54,14 @@ public class BotGameTests {
     private static void give(BuilderBotEntity bot, Item it, int n) { bot.botBrain().add(new ItemStack(it, n)); }
 
     private static String doing(BuilderBotEntity bot) {
-        var j = bot.botBrain().currentJob();
-        return (j == null ? "idle" : j.describe()) + "; last trouble: " + bot.botBrain().lastFailure;
+        return bot.botBrain().chain() + "; last trouble: " + bot.botBrain().lastFailure + "; has: " + held(bot);
+    }
+
+    private static String held(BuilderBotEntity bot) {
+        var inv = bot.botBrain().inv();
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < inv.getContainerSize(); i++) if (!inv.getItem(i).isEmpty()) sb.append(inv.getItem(i).getCount()).append(' ').append(inv.getItem(i).getItem()).append(", ");
+        return sb.toString();
     }
 
     private static void want(GameTestHelper h, BuilderBotEntity bot, Item it, int n) {

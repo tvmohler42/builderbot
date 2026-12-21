@@ -624,6 +624,14 @@ public class BotBrain {
     @Nullable
     public Task currentJob() { return stack.peekLast(); }
 
+    /** The whole chain, root first: "Get 4 Torch > Get 1 Charcoal > Smelt ..." (for tests and /bot status). */
+    public String chain() {
+        java.util.List<String> parts = new java.util.ArrayList<>();
+        var it = stack.descendingIterator();
+        while (it.hasNext()) parts.add(it.next().describe());
+        return parts.isEmpty() ? "idle" : String.join(" > ", parts);
+    }
+
     /** The item it's trying to get right now (the deepest "get N of X" step), for a helper to chip in. */
     @Nullable
     public ObtainTask currentObtain() {
