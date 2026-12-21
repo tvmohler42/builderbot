@@ -205,6 +205,26 @@ public class WorldScan {
         return l != null && !l.isEmpty();
     }
 
+    /** Is any source of this item out in the open (a side touching air or water), not sealed inside rock? */
+    public boolean hasOpenSource(Item item) {
+        List<BlockPos> l = sources.get(item);
+        if (l == null) return false;
+        int n = 0;
+        for (BlockPos p : l) {
+            if (++n > 96) break;
+            if (open(level, p)) return true;
+        }
+        return false;
+    }
+
+    static boolean open(net.minecraft.world.level.Level lv, BlockPos p) {
+        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values()) {
+            var n = lv.getBlockState(p.relative(d));
+            if (n.isAir() || n.canBeReplaced()) return true;
+        }
+        return false;
+    }
+
     // ---------------------------------------------------------------- far search (whole loaded area)
 
     private static final Map<Item, Set<net.minecraft.world.level.block.Block>> BLOCKS_FOR = new HashMap<>();

@@ -477,7 +477,9 @@ public final class Planner {
             boolean outerCut = cut;
             cut = false;
 
-            double best = b.scan().hasSource(item) ? 2.0 : b.scan().hasFarSource(item, b.bot.blockPosition()) ? 3.0 : INF;
+            // out in the open is easy; sealed in rock means digging to it (so e.g. charcoal from a tree beats buried coal)
+            double best = b.scan().hasOpenSource(item) ? 2.0 : b.scan().hasSource(item) ? 9.0
+                    : b.scan().hasFarSource(item, b.bot.blockPosition()) ? 10.0 : INF;
             if (FillBucketTask.fluidOf(item) != null && FillBucketTask.canFill(b, item)) {
                 visiting.add(item);
                 best = Math.min(best, 2.0 + cost(Items.BUCKET, depth + 1, visiting));
