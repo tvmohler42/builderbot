@@ -93,8 +93,14 @@ public class BotGameTests {
     }
 
     private static ServerPlayer player(GameTestHelper h) {
-        ServerPlayer p = h.makeMockServerPlayerInLevel();
-        p.moveTo(h.absoluteVec(net.minecraft.world.phys.Vec3.atBottomCenterOf(at(14, 0, 16))));
+        // Minecraft's mock player crashes on a headless test server (no network channel), so use a Forge fake player
+        ServerPlayer p = net.minecraftforge.common.util.FakePlayerFactory.get(h.getLevel(),
+                new com.mojang.authlib.GameProfile(UUID.randomUUID(), "tester" + (int) (Math.random() * 10000)));
+        p.getInventory().clearContent();
+        p.getFoodData().setFoodLevel(20);
+        p.setHealth(20);
+        net.minecraft.world.phys.Vec3 v = h.absoluteVec(net.minecraft.world.phys.Vec3.atBottomCenterOf(at(14, 0, 16)));
+        p.moveTo(v.x, v.y, v.z, 0, 0);
         return p;
     }
 
