@@ -90,11 +90,11 @@ public final class Substitutes {
     @SuppressWarnings({"unchecked", "rawtypes"})
     public static BlockState copyState(BlockState from, Block to) {
         BlockState s = to.defaultBlockState();
-        for (Property<?> p : from.getProperties()) {
+        for (Property p : from.getProperties()) {
             Property tp = to.getStateDefinition().getProperty(p.getName());
             if (tp == null) continue;
-            var v = tp.getValue(from.getValue(p).toString().toLowerCase());
-            if (v.isEmpty()) v = tp.getValue(p.getName(from.getValue((Property) p)));
+            String name = p.getName(from.getValue(p));        // the value's own name, e.g. "north", "top"
+            java.util.Optional v = tp.getValue(name);
             if (v.isPresent()) s = s.setValue(tp, (Comparable) v.get());
         }
         return s;
