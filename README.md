@@ -266,6 +266,13 @@ loaded) and the nearest place to dig it up. Fetching, gathering and building tel
 
 
 
+
+### Progress has its own spot
+
+Job progress no longer sits on your screen the whole time. It shows in a **Progress** panel beside the remote's screen, and in a
+small corner box only while you hold the remote. `/bot progress phone` (remote screen only), `/bot progress bar` (the old bar
+at the top of the screen), `/bot progress off`, `/bot progress remote` (default). It's saved per player.
+
 ### One remote for all your bots
 
 - Right-click more bots with the same remote to add them. Sneak + right-click a bot to unlink it.

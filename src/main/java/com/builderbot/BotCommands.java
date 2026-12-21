@@ -270,6 +270,11 @@ public final class BotCommands {
                 .then(Commands.literal("confirm").executes(c -> withBot(c, (bot, p) -> {
                     if (!bot.botBrain().confirmPreview(p)) bot.botBrain().say("There's no preview to confirm. Say \"preview <name>\" first.");
                 })))
+                .then(Commands.literal("progress")
+                        .executes(c -> progressSpot(c, null))
+                        .then(Commands.argument("where", StringArgumentType.word())
+                                .suggests((c, sb) -> net.minecraft.commands.SharedSuggestionProvider.suggest(new String[]{"remote", "phone", "bar", "off"}, sb))
+                                .executes(c -> progressSpot(c, StringArgumentType.getString(c, "where")))))
                 .then(Commands.literal("remote")
                         .executes(c -> remoteCmd(c, "list", null))
                         .then(Commands.literal("all").executes(c -> remoteCmd(c, "all", null)))
@@ -1070,7 +1075,7 @@ public final class BotCommands {
         brain.say(sb.toString().trim());
     }
 
-    private static final java.util.Set<String> INSTANT = java.util.Set.of("stop", "come", "tp", "status", "home", "show", "upgrades", "help", "guide", "continue", "leaveit", "remote", "recall", "stats", "history", "queue", "notes");
+    private static final java.util.Set<String> INSTANT = java.util.Set.of("stop", "come", "tp", "status", "home", "show", "upgrades", "help", "guide", "continue", "leaveit", "remote", "progress", "recall", "stats", "history", "queue", "notes");
 
     /**
      * Something you said (voice, chat or the phone), with the quick parser's guess: "cmd || what you said".
@@ -1595,6 +1600,31 @@ public final class BotCommands {
                 : "Schematics: " + String.join(", ", l);
         c.getSource().sendSuccess(() -> Component.literal(msg), false);
         return l.size();
+    }
+
+    /** Where job progress shows: on the remote (default), the phone only, the old bar at the top of the screen, or nowhere. */
+    private static int progressSpot(com.mojang.brigadier.context.CommandContext<CommandSourceStack> c, @Nullable String where) {
+        ServerPlayer p = c.getSource().getPlayer();
+        if (p == null) return 0;
+        if (where != null) {
+            String w = where.toLowerCase();
+            if (w.equals("screen") || w.equals("top") || w.equals("on")) w = "bar";
+            if (w.equals("hud") || w.equals("corner")) w = "remote";
+            if (!java.util.Set.of("remote", "phone", "bar", "off").contains(w)) {
+                c.getSource().sendFailure(Component.literal("Use remote, phone, bar or off."));
+                return 0;
+            }
+            p.getPersistentData().putString("builderbotProgress", w);
+        }
+        String now = com.builderbot.brain.BotBrain.progressSpot(p);
+        String msg = switch (now) {
+            case "remote" -> "Progress shows on your remote's screen, and in a small corner box only while you hold the remote.";
+            case "phone" -> "Progress shows only on your remote's screen (open it to check).";
+            case "bar" -> "Progress shows as a bar at the top of your screen while the bot works.";
+            default -> "Progress is hidden. Ask \"status\" any time.";
+        };
+        c.getSource().sendSuccess(() -> Component.literal("[Builder Bot] " + msg + " Change it: /bot progress remote | phone | bar | off"), false);
+        return 1;
     }
 
     /** Group remotes: control all linked bots at once, or one at a time. */

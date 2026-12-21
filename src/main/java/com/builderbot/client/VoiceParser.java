@@ -219,6 +219,9 @@ public final class VoiceParser {
             if (inner.command() != null) return Result.cmd("crew " + inner.command());
         }
         if (has(t, "your cards", "upgrade cards", "what cards")) return Result.cmd("cards");
+        if (has(t, "hide progress", "progress off", "no progress")) return Result.cmd("progress off");
+        if (has(t, "progress bar", "progress on screen", "progress at the top")) return Result.cmd("progress bar");
+        if (has(t, "progress on remote", "progress on the remote", "progress on my phone")) return Result.cmd("progress remote");
         if (has(t, "all bots", "all of you", "everyone listen", "control all", "link all")) return Result.cmd("remote all");
         if (has(t, "just you", "only you", "one at a time", "one bot")) return Result.cmd("remote one");
         if (has(t, "next bot", "switch bot", "other bot")) return Result.cmd("remote next");

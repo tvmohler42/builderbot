@@ -28,6 +28,28 @@ public final class BotNetwork {
                 .decoder(RunCommand::decode)
                 .consumerMainThread(RunCommand::handle)
                 .add();
+        CHANNEL.messageBuilder(Progress.class, 1, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(Progress::encode)
+                .decoder(Progress::decode)
+                .consumerMainThread(Progress::handle)
+                .add();
+    }
+
+    /** What a bot is working on, sent to its owner's remote. */
+    public record Progress(UUID bot, String name, String text, float progress, boolean done, boolean corner) {
+        void encode(FriendlyByteBuf buf) {
+            buf.writeUUID(bot); buf.writeUtf(name, 64); buf.writeUtf(text, 200); buf.writeFloat(progress); buf.writeBoolean(done); buf.writeBoolean(corner);
+        }
+
+        static Progress decode(FriendlyByteBuf buf) {
+            return new Progress(buf.readUUID(), buf.readUtf(64), buf.readUtf(200), buf.readFloat(), buf.readBoolean(), buf.readBoolean());
+        }
+
+        void handle(Supplier<NetworkEvent.Context> ctx) {
+            ctx.get().setPacketHandled(true);
+            net.minecraftforge.fml.DistExecutor.unsafeRunWhenOn(net.minecraftforge.api.distmarker.Dist.CLIENT,
+                    () -> () -> com.builderbot.client.ClientProgress.update(bot, name, text, progress, done, corner));
+        }
     }
 
     /** Run "/bot <command>" as the player, aimed at the bot their phone is linked to. */

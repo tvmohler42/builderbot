@@ -159,6 +159,18 @@ public class RemoteScreen extends Screen {
         g.fill(left - 6, top - 6, left + W + 6, top + H + 6, 0xFF2A2F37);
         g.drawCenteredString(font, VoiceCall.isActive() ? "\u260E Builder Bot (on call)" : "Builder Bot", width / 2, top, 0xFFF2A33A);
 
+        // progress panel beside the phone
+        List<ClientProgress.Entry> jobs = ClientProgress.current();
+        int pw = 150, px = left + W + 16;
+        if (px + pw + 4 > width) px = left - pw - 16;
+        if (px >= 4) {
+            g.drawString(font, "Progress", px, top, 0xFFF2A33A);
+            if (jobs.isEmpty()) {
+                g.fill(px - 3, top + 11, px + pw + 3, top + 28, 0xFF15181D);
+                g.drawString(font, "No jobs running", px, top + 15, 0xFF6A7380);
+            } else ClientProgress.draw(g, font, jobs, px, top + 14, pw, 0xFF15181D);
+        }
+
         int sy = top + 14;
         g.fill(left, sy, left + W, sy + LOG_H, 0xFF0B0E12);                  // message screen
         List<FormattedCharSequence> lines = new ArrayList<>();

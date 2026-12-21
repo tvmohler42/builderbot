@@ -290,28 +290,57 @@ public class BotBrain {
     private net.minecraft.server.level.ServerBossEvent bar;
 
     /** A bar at the top of the screen for its owner (and whoever gave the order) while it works. */
+    private boolean sentProgress;
+
+    /** Where a player wants progress: "remote" (on the phone, plus a corner box while holding it), "phone" (phone only), "bar", "off". */
+    public static String progressSpot(ServerPlayer p) {
+        String m = p.getPersistentData().getString("builderbotProgress");
+        return m.isEmpty() ? (BotConfig.SHOW_PROGRESS.get() ? "remote" : "off") : m;
+    }
+
     private void updateBar() {
-        if (!BotConfig.SHOW_PROGRESS.get() || stack.isEmpty() || level().getServer() == null) { clearBar(); return; }
+        if (level().getServer() == null) return;
+        java.util.Set<ServerPlayer> watchers = new java.util.HashSet<>();
+        for (UUID id : new UUID[]{bot.getOwner(), boss}) {
+            if (id == null) continue;
+            ServerPlayer p = level().getServer().getPlayerList().getPlayer(id);
+            if (p != null) watchers.add(p);
+        }
+        if (stack.isEmpty()) {
+            clearBar();
+            if (sentProgress) {
+                sentProgress = false;
+                for (ServerPlayer p : watchers) sendProgress(p, "", 0F, true, false);
+            }
+            return;
+        }
         Task root = stack.peekLast(), top = stack.peek();
         String text = bot.getName().getString() + ": " + root.describe();
         if (top != root) text += "  >  " + top.describe();
         float prog = 1F;
         if (root instanceof BuildTask bt) prog = bt.progress();
         else if (top instanceof ObtainTask o && o.target() > 0) prog = Math.min(1F, count(o.item) / (float) o.target());
+        java.util.Set<ServerPlayer> want = new java.util.HashSet<>();
+        for (ServerPlayer p : watchers) {
+            String spot = progressSpot(p);
+            if (spot.equals("bar")) want.add(p);
+            else if (!spot.equals("off") && bot.tickCount % 20 == 0) { sendProgress(p, text, prog, false, spot.equals("remote")); sentProgress = true; }
+        }
+        if (want.isEmpty()) { clearBar(); return; }
         if (bar == null) {
             bar = new net.minecraft.server.level.ServerBossEvent(Component.literal(text),
                     net.minecraft.world.BossEvent.BossBarColor.BLUE, net.minecraft.world.BossEvent.BossBarOverlay.PROGRESS);
         }
         bar.setName(Component.literal(text.length() > 90 ? text.substring(0, 89) + "..." : text));
         bar.setProgress(prog);
-        java.util.Set<ServerPlayer> want = new java.util.HashSet<>();
-        for (UUID id : new UUID[]{bot.getOwner(), boss}) {
-            if (id == null) continue;
-            ServerPlayer p = level().getServer().getPlayerList().getPlayer(id);
-            if (p != null) want.add(p);
-        }
         for (ServerPlayer p : new java.util.ArrayList<>(bar.getPlayers())) if (!want.contains(p)) bar.removePlayer(p);
         for (ServerPlayer p : want) if (!bar.getPlayers().contains(p)) bar.addPlayer(p);
+    }
+
+    private void sendProgress(ServerPlayer p, String text, float prog, boolean done, boolean corner) {
+        String job = text.startsWith(bot.getName().getString() + ": ") ? text.substring(bot.getName().getString().length() + 2) : text;
+        com.builderbot.BotNetwork.CHANNEL.send(net.minecraftforge.network.PacketDistributor.PLAYER.with(() -> p),
+                new com.builderbot.BotNetwork.Progress(bot.getUUID(), bot.getName().getString(), job.length() > 190 ? job.substring(0, 189) : job, prog, done, corner));
     }
 
     public void clearBar() {
