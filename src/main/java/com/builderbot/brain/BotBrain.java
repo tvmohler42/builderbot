@@ -52,7 +52,6 @@ public class BotBrain {
     public int fuelBank;
     /** While true (machine upkeep), the bot only uses storage, crafting and nearby mining: no long trips. */
     public boolean localOnly;
-    public static boolean DEBUG_REMOVALS = false; // tests turn this on to see what spends items
     /** Containers it must not take from right now (e.g. the chests it's filling). */
     public final java.util.Set<BlockPos> handsOff = new java.util.HashSet<>();
 
@@ -1514,7 +1513,6 @@ public class BotBrain {
 
     /** Removes up to n of an item; returns how many were removed. */
     public int remove(Item item, int n) {
-        if (DEBUG_REMOVALS) { var f = new Throwable().getStackTrace()[1]; bot.stat("rm_" + f.getClassName().replaceAll(".*\\.", "") + ":" + f.getLineNumber(), n); }
         int left = n;
         for (int i = 0; i < inv().getContainerSize() && left > 0; i++) {
             ItemStack s = inv().getItem(i);
@@ -1532,8 +1530,12 @@ public class BotBrain {
     /** Adds a stack to the inventory; anything that doesn't fit is dropped at the bot's feet. */
     public void add(ItemStack stack) {
         if (stack.isEmpty()) return;
-        ItemStack left = inv().addItem(stack.copy());
-        if (!left.isEmpty()) bot.spawnAtLocation(left);
+        ItemStack rest = stack.copy();
+        while (!rest.isEmpty()) { // in proper stacks (64 cobblestone, 16 eggs...), never one oversized pile
+            ItemStack part = rest.split(Math.max(1, rest.getMaxStackSize()));
+            ItemStack left = inv().addItem(part);
+            if (!left.isEmpty()) bot.spawnAtLocation(left);
+        }
     }
 
     public String inventorySummary() {

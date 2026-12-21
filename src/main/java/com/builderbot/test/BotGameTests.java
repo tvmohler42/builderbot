@@ -458,7 +458,6 @@ public class BotGameTests {
 
     @GameTest(template = "arena", batch = "crew_split", timeoutTicks = 2400)
     public static void crewSplitsABuild(GameTestHelper h) {
-        com.builderbot.brain.BotBrain.DEBUG_REMOVALS = true;
         var lead = bot(h);
         var helper = h.spawn(BuilderBotMod.BOT.get(), at(18, 0, 18));
         give(lead, Items.COBBLESTONE, 128); give(helper, Items.COBBLESTONE, 128);
