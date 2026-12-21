@@ -258,7 +258,6 @@ public class ExpeditionTask extends Task {
     private void blocked(BotBrain b, BlockPos here) {
         digging = null;
         if (turns >= 4 && relocations < 3 && BotConfig.ALLOW_TELEPORT.get() && phase != 3) { // try a different cave instead of giving up
-            BlockPos here = b.bot.blockPosition();
             triedCaves.add(here);
             BlockPos cave = findCave(b);
             if (cave != null && triedCaves.stream().noneMatch(t -> t.closerThan(cave, 24))) {
