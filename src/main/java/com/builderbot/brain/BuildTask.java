@@ -146,6 +146,7 @@ public class BuildTask extends Task {
     private int timer = 0;
     private int placed = 0;
     private int unreachable = 0;
+    private int verifyRounds = 0;
     private final Set<BlockPos> deferred = new HashSet<>();
 
     private static boolean exposed(BotBrain b, BlockPos q) {
@@ -266,10 +267,15 @@ public class BuildTask extends Task {
         }
         if (idx >= order.size() && !verified && !helper) { // check the finished build against the plan
             verified = true;
-            int wrongBlock = 0, wrongTurn = 0;
+            int wrongBlock = 0, wrongTurn = 0, refilled = 0;
             java.util.List<String> eg = new ArrayList<>();
             for (Placement p : order) {
-                if (p.state().isAir() || isFreeHalf(p.state()) || skipped.contains(itemFor(b, p))) continue;
+                if (p.state().isAir()) { // should be empty: sand/gravel/water may have fallen or flowed back in
+                    BlockState cur = b.level().getBlockState(p.pos());
+                    if (!cur.isAir() && !cur.canBeReplaced() && cur.getDestroySpeed(b.level(), p.pos()) >= 0) refilled++;
+                    continue;
+                }
+                if (isFreeHalf(p.state()) || skipped.contains(itemFor(b, p))) continue;
                 BlockState cur = b.level().getBlockState(p.pos());
                 if (cur.getBlock() != p.state().getBlock()) {
                     wrongBlock++;
@@ -282,6 +288,9 @@ public class BuildTask extends Task {
             }
             verifyNote = wrongBlock == 0 ? " Checked it against the plan: every block is right" + (wrongTurn > 0 ? " (I turned " + wrongTurn + " the right way)." : ".")
                     : " Checked it against the plan: " + wrongBlock + " block(s) still missing or wrong, e.g. " + String.join(", ", eg) + ".";
+            if (refilled > 0 && verifyRounds++ < 4) { // things fell back in: clear them again, then check again
+                verified = false; idx = 0; phase = 0; return Status.RUNNING;
+            }
             if (wrongBlock > 0 && !retriedSkipped) { retriedSkipped = true; idx = 0; phase = 0; return Status.RUNNING; }
         }
         if (idx >= order.size()) {
