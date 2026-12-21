@@ -268,6 +268,19 @@ loaded) and the nearest place to dig it up. Fetching, gathering and building tel
 
 
 
+
+### "Take me to..." and area jobs
+
+- **Guiding:** "take me to diamonds / a village / the nearest desert / some cows / my iron farm / home". It finds it
+  (your chests first, then where to dig or chop it, structures, biomes, animals, your areas and machines), walks a few
+  blocks ahead of you, shows a glowing trail from where you stand and a light column on the spot, and calls out the
+  direction now and then. "point me to ..." gives just the trail. `/bot takeme <what>`, `/bot pointme <what>`.
+- **Area jobs in plain words:** "clear out a 40 by 40 area and fill it with stone", "flatten 30 by 30", "dig a 10 by 10
+  hole 5 deep", "fill a 5x5x3 with dirt", "cobblestone wall around a 20 by 20", "... in front of me". It shows the
+  outline and what it will do; say "yes" (or `/bot confirm`) to start, "no" to cancel. Chests, machines and protected
+  blocks are left alone. `/bot job <words>`.
+- **Houses:** "build me a house" builds the built-in 7x7 house where you're looking.
+
 ### Hand it several schematics
 
 Place a Create schematic where you want it and right-click the bot with it. While it's still building, place and hand it more:

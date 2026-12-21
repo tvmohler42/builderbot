@@ -161,8 +161,22 @@ public final class VoiceParser {
     private static final Pattern MOVE = Pattern.compile("\\b(?:move|take|carry|transfer|bring|put)(?: all)?(?: of)?(?: the| my)? (.*?) ?from (?:the |my )?([a-z0-9]+)(?: area| chests?| room)? (?:to|into|in|over to|and put (?:it|them) in(?:to)?) (?:the |my )?([a-z0-9]+)");
     private static final Pattern FILL = Pattern.compile("\\b(?:fill|refill|restock|top up|stock)(?: up)?(?: (?:this|that|these|my|the))? ?(chest|chests|barrel|area|room|it|([a-z0-9]+)(?: area| chests| room)?)?");
 
+    private static final Pattern TAKE_ME = Pattern.compile("\\b(?:take me to|guide me to|lead me to|bring me to|show me the way to|show me where|point me to|help me find|where can i find|where do i find|where can i get|how do i get to|find me|i need to find|i'm looking for|im looking for)\\s+(.+)");
+
     private static Result parseInner(String raw) {
         String low = " " + raw.toLowerCase().replaceAll("[^a-z0-9_' ]", " ").replaceAll("\\s+", " ").trim() + " ";
+        // short yes / no answers to "the outline is showing, say yes to start"
+        String bare = low.trim();
+        if (bare.matches("(yes|yeah|yep|sure|ok|okay|do it|go ahead|start|start it|yes do it|yes please|go for it)")) return Result.cmd("confirm");
+        if (bare.matches("(no|nope|cancel|cancel that|never mind|nevermind|don't|dont)")) return Result.cmd("preview cancel");
+        // area jobs: "clear out a 40 by 40 area and fill it with stone"
+        if (com.builderbot.brain.AreaJobs.looksLikeJob(low)) return Result.cmd("job " + bare);
+        // guiding: "take me to diamonds", "where can i find a village", "help me find cows"
+        Matcher tm = TAKE_ME.matcher(low);
+        if (tm.find()) {
+            String what = tm.group(1).trim();
+            return Result.cmd((low.contains("point me") ? "pointme " : "takeme ") + what);
+        }
         if (low.matches(".*\\b(stop guarding|don't guard|dont guard|guard off|stop protecting)\\b.*")) return Result.cmd("guard off");
         if (low.matches(".*\\b(unprotect|remove (the )?protection)\\b.*")) return Result.cmd("unprotect");
         if (low.matches(".*\\b(guard|defend|patrol|keep (people|players|them) out)\\b.*")) return Result.cmd("guard on");
@@ -517,36 +531,9 @@ public final class VoiceParser {
     /** Turns "diamonds", "ender pearl", "andesite alloy" or "minecraft:diamond" into an item id. */
     @Nullable
     public static String resolveItem(String text) {
-        String phrase = text.toLowerCase().trim();
-        if (phrase.isEmpty()) return null;
-        if (phrase.contains(":")) {
-            ResourceLocation rl = ResourceLocation.tryParse(phrase);
-            return rl != null && BuiltInRegistries.ITEM.get(rl) != Items.AIR ? rl.toString() : null;
-        }
-        phrase = phrase.replaceAll("[^a-z0-9 ]", " ").replaceAll("\\s+", " ").trim();
-        String single = singular(phrase);
-        if (ALIASES.containsKey(phrase)) return ALIASES.get(phrase);
-        if (ALIASES.containsKey(single)) return ALIASES.get(single);
-        ResourceLocation direct = ResourceLocation.tryParse("minecraft:" + single.replace(' ', '_'));
-        if (direct != null && BuiltInRegistries.ITEM.get(direct) != Items.AIR) return direct.toString();
-
-        if (items == null) buildIndex();
-        Set<String> said = new HashSet<>();
-        Set<String> saidSingle = new HashSet<>();
-        for (String w : phrase.split(" ")) { said.add(w); said.add(singular(w)); saidSingle.add(singular(w)); }
-
-        Named best = null;
-        int bestScore = 0;
-        for (Named n : items) {
-            int score = 0;
-            if (n.name().equals(phrase) || n.name().equals(single)) score = 1000;               // "diamond"
-            else if (said.containsAll(n.words())) score = 500 + n.words().size() * 10;         // all of the name was said
-            else if (n.words().containsAll(saidSingle)) score = 200 - n.words().size();        // "alloy" -> Andesite Alloy
-            if (score > 0 && n.vanilla()) score += 5;
-            if (score > bestScore) { bestScore = score; best = n; }
-        }
-        return best == null ? null : best.id();
+        return com.builderbot.brain.ItemNames.resolveItem(text);
     }
+
 
     private static void buildIndex() {
         List<Named> list = new ArrayList<>();

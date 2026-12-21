@@ -262,13 +262,12 @@ public class BotBrain {
         int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
         java.util.List<BuildTask.Placement> solid = new java.util.ArrayList<>();
         for (BuildTask.Placement pl : preview) {
-            if (pl.state().isAir()) continue;
-            solid.add(pl);
+            if (!pl.state().isAir()) solid.add(pl);
             BlockPos q = pl.pos();
             minX = Math.min(minX, q.getX()); minY = Math.min(minY, q.getY()); minZ = Math.min(minZ, q.getZ());
             maxX = Math.max(maxX, q.getX()); maxY = Math.max(maxY, q.getY()); maxZ = Math.max(maxZ, q.getZ());
         }
-        if (solid.isEmpty()) return;
+        if (minX == Integer.MAX_VALUE) return;
         // outline: the 12 edges of the box
         int sent = 0;
         double x0 = minX, y0 = minY, z0 = minZ, x1 = maxX + 1, y1 = maxY + 1, z1 = maxZ + 1;
@@ -278,6 +277,7 @@ public class BotBrain {
         for (double z = z0; z <= z1 && sent < 1800; z += 1) for (double[] e : new double[][]{{x0, y0}, {x1, y0}, {x0, y1}, {x1, y1}}) { level().sendParticles(p, net.minecraft.core.particles.ParticleTypes.END_ROD, true, e[0], e[1], z, 1, 0, 0, 0, 0); sent++; }
         // ghost blocks: a green dot where each block goes (a rotating sample for big builds)
         net.minecraft.core.particles.DustParticleOptions green = new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(0.3F, 1.0F, 0.5F), 1.2F);
+        if (solid.isEmpty()) return;
         int step = Math.max(1, solid.size() / 500), off = (int) (level().getGameTime() / 10 % step);
         for (int i = off; i < solid.size(); i += step) {
             BlockPos q = solid.get(i).pos();

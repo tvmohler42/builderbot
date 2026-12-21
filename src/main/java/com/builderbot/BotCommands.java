@@ -402,6 +402,12 @@ public final class BotCommands {
                 .then(Commands.literal("upgrade")
                         .then(Commands.literal("armor").executes(c -> withBot(c, (bot, p) -> bot.botBrain().start(new com.builderbot.brain.UpgradeTask(true), p))))
                         .then(Commands.literal("strength").executes(c -> withBot(c, (bot, p) -> bot.botBrain().start(new com.builderbot.brain.UpgradeTask(false), p)))))
+                .then(Commands.literal("takeme").then(Commands.argument("what", StringArgumentType.greedyString())
+                        .executes(c -> withBot(c, (bot, p) -> takeMe(bot, p, StringArgumentType.getString(c, "what"), true)))))
+                .then(Commands.literal("pointme").then(Commands.argument("what", StringArgumentType.greedyString())
+                        .executes(c -> withBot(c, (bot, p) -> takeMe(bot, p, StringArgumentType.getString(c, "what"), false)))))
+                .then(Commands.literal("job").then(Commands.argument("what", StringArgumentType.greedyString())
+                        .executes(c -> withBot(c, (bot, p) -> areaJob(bot, p, StringArgumentType.getString(c, "what"))))))
                 .then(Commands.literal("where").then(Commands.argument("item", ItemArgument.item(ctx))
                         .executes(c -> withBot(c, (bot, p) -> where(bot, p, ItemArgument.getItem(c, "item").getItem())))))
                 .then(Commands.literal("show").executes(c -> withBot(c, (bot, p) -> {
@@ -1046,6 +1052,136 @@ public final class BotCommands {
 
     /** Fuel the blaze burners (lava buckets first) and top up the machine's materials. No name = every machine I know, or the machines around me. */
     /** Everywhere the bot knows this item is: its inventory, your chests (anywhere loaded), and the ground. */
+    /** "clear out a 40 by 40 area and fill it with stone": plan it, show the outline, wait for "yes". */
+    private static void areaJob(BuilderBotEntity bot, ServerPlayer p, String text) {
+        BotBrain brain = bot.botBrain();
+        brain.setBoss(p.getUUID());
+        Object r = com.builderbot.brain.AreaJobs.plan(text, p, brain);
+        if (r instanceof String why) { brain.say(why); return; }
+        com.builderbot.brain.AreaJobs.Job job = (com.builderbot.brain.AreaJobs.Job) r;
+        brain.setPreview(job.name(), job.placements(), null, p.getUUID());
+        brain.say(job.summary() + " The outline is showing. Say \"yes\" (or /bot confirm) to start, or \"no\" to cancel.");
+    }
+
+    /** "take me to diamonds / a village / my iron farm / the nearest desert / some cows": find it and lead the way. */
+    private static void takeMe(BuilderBotEntity bot, ServerPlayer p, String text, boolean lead) {
+        BotBrain brain = bot.botBrain();
+        brain.setBoss(p.getUUID());
+        ServerLevel l = p.serverLevel();
+        String q = text.toLowerCase().replaceAll("[^a-z0-9_: ]", " ")
+                .replaceAll("\\b(the|a|an|some|nearest|closest|any|me|to|where|is|are|i|can|find|get|my|our|please|place|spot|go)\\b", " ")
+                .replaceAll("\\s+", " ").trim();
+        if (q.isEmpty()) { brain.say("Where do you want to go?"); return; }
+        BlockPos from = p.blockPosition();
+        BlockPos target = null;
+        String label = null, note = "";
+
+        // 1. home, its zones, its machines
+        if (q.matches("(home|base|house|bed)") && bot.hasHome()) { target = bot.getHome(); label = "home"; }
+        if (target == null) for (com.builderbot.brain.Storage.Zone z : bot.getZones())
+            if (z.name().equalsIgnoreCase(q) || q.contains(z.name().toLowerCase())) {
+                target = new BlockPos((z.min().getX() + z.max().getX()) / 2, z.min().getY(), (z.min().getZ() + z.max().getZ()) / 2);
+                label = "the " + z.name() + " area";
+                break;
+            }
+        if (target == null) for (com.builderbot.brain.LearnedMachine m : bot.getMachines().values())
+            if (q.contains(m.name().toLowerCase())) { target = m.center(); label = "your " + m.name(); break; }
+
+        // 2. structures: villages, temples, strongholds...
+        if (target == null) {
+            String place = com.builderbot.brain.Places.match(q);
+            if (place != null) {
+                brain.say("Looking for the nearest " + place + "...");
+                target = com.builderbot.brain.Places.locate(l, place, from, 100);
+                if (target == null) { brain.say("I couldn't find a " + place + " in this dimension within 1600 blocks."); return; }
+                target = l.getHeightmapPos(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, target);
+                label = "the nearest " + place;
+            }
+        }
+
+        // 3. biomes: "a desert", "cherry grove", "mushroom island"
+        if (target == null) {
+            var biomes = l.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.BIOME);
+            net.minecraft.resources.ResourceKey<net.minecraft.world.level.biome.Biome> want = null;
+            int best = 0;
+            for (var key : biomes.registryKeySet()) {
+                String name = key.location().getPath().replace('_', ' ');
+                int score = name.equals(q) ? 100 : name.startsWith(q) || q.equals(name.replace("s ", " ")) ? 60
+                        : java.util.Arrays.stream(name.split(" ")).allMatch(q::contains) ? 40 : 0;
+                if (score > best) { best = score; want = key; }
+            }
+            if (want != null) {
+                var key = want;
+                var found = l.findClosestBiome3d(h -> h.is(key), from, 3200, 32, 64);
+                if (found == null) { brain.say("No " + key.location().getPath().replace('_', ' ') + " within 3200 blocks."); return; }
+                target = l.getHeightmapPos(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, found.getFirst());
+                label = "the nearest " + key.location().getPath().replace('_', ' ');
+            }
+        }
+
+        // 4. animals and mobs: "cows", "a villager", "sheep"
+        if (target == null) {
+            String single = q.endsWith("s") && q.length() > 3 ? q.substring(0, q.length() - 1) : q;
+            for (net.minecraft.world.entity.EntityType<?> type : net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE) {
+                String path = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(type).getPath().replace('_', ' ');
+                if (!path.equals(q) && !path.equals(single) && !type.getDescription().getString().equalsIgnoreCase(single)) continue;
+                net.minecraft.world.entity.Entity near = null;
+                double bd = Double.MAX_VALUE;
+                for (net.minecraft.world.entity.Entity e : l.getEntities(type, new net.minecraft.world.phys.AABB(from).inflate(192), e -> e.isAlive())) {
+                    double dd = e.distanceToSqr(p);
+                    if (dd < bd) { bd = dd; near = e; }
+                }
+                if (near == null) { brain.say("I can't see any " + q + " within 192 blocks. Try somewhere else, or ask me to find a biome they live in."); return; }
+                target = near.blockPosition();
+                label = "the nearest " + type.getDescription().getString().toLowerCase();
+                break;
+            }
+        }
+
+        // 5. items: your chests first, then where to dig or chop it
+        if (target == null) {
+            String id = com.builderbot.brain.ItemNames.resolveItem(q);
+            net.minecraft.world.item.Item item = id == null ? null : net.minecraft.core.registries.BuiltInRegistries.ITEM.get(new net.minecraft.resources.ResourceLocation(id));
+            if (item == null || item == net.minecraft.world.item.Items.AIR) {
+                brain.say("I don't know what \"" + text + "\" is. Try an item (diamonds, iron, logs), a place (village, desert, stronghold), an animal, or one of your areas.");
+                return;
+            }
+            String iname = BotBrain.name(item).toLowerCase();
+            int have = brain.count(item);
+            if (have > 0) note = " (I'm carrying " + have + " too: say \"give me " + iname + "\".)";
+            BlockPos chest = null;
+            double bd = Double.MAX_VALUE;
+            for (BlockPos c : com.builderbot.brain.Storage.containers(brain)) {
+                net.minecraftforge.items.IItemHandler h = com.builderbot.brain.WorldScan.handler(l, c, null);
+                if (h == null || com.builderbot.brain.MachineDoctor.countIn(h, item) <= 0) continue;
+                double dd = c.distSqr(from);
+                if (dd < bd) { bd = dd; chest = c; }
+            }
+            if (chest != null) { target = chest; label = "your chest with " + iname; }
+            if (target == null) {
+                brain.rescan();
+                BlockPos dig = null;
+                bd = Double.MAX_VALUE;
+                for (BlockPos g : brain.scan().farSources(item, from, 8)) {
+                    if (!brain.safeToDig(g, l.getBlockState(g))) continue;
+                    double dd = g.distSqr(from);
+                    if (dd < bd) { bd = dd; dig = g; }
+                }
+                if (dig != null) { target = dig; label = "some " + iname; }
+            }
+            if (target == null) {
+                var ore = com.builderbot.brain.Ores.info(l, item);
+                brain.say("I don't know of any " + iname + " nearby" + (have > 0 ? ", but I have " + have + " on me" : "") + ". "
+                        + (ore != null ? "It's found underground: say \"mine " + iname + "\" and I'll dig some up."
+                        : "Say \"get " + iname + "\" and I'll make or find it."));
+                return;
+            }
+        }
+
+        bot.botBrain().start(new com.builderbot.brain.GuideTask(target, label, p.getUUID(), lead), p);
+        brain.say((lead ? "Follow me to " : "Follow the glowing trail to ") + label + ": " + com.builderbot.brain.Places.direction(from, target) + "." + note);
+    }
+
     private static void where(BuilderBotEntity bot, ServerPlayer p, net.minecraft.world.item.Item item) {
         BotBrain brain = bot.botBrain();
         brain.rescan();
@@ -1077,7 +1213,7 @@ public final class BotCommands {
         brain.say(sb.toString().trim());
     }
 
-    private static final java.util.Set<String> INSTANT = java.util.Set.of("stop", "come", "tp", "status", "home", "show", "upgrades", "help", "guide", "continue", "leaveit", "remote", "progress", "recall", "stats", "history", "queue", "notes");
+    private static final java.util.Set<String> INSTANT = java.util.Set.of("stop", "come", "tp", "status", "home", "show", "upgrades", "help", "guide", "continue", "leaveit", "remote", "progress", "takeme", "pointme", "job", "recall", "stats", "history", "queue", "notes");
 
     /**
      * Something you said (voice, chat or the phone), with the quick parser's guess: "cmd || what you said".
