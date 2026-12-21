@@ -141,7 +141,7 @@ public final class Survival {
             String miss = joinMissing(s.pick() < 1 ? "pickaxe" : null, s.axe() < 1 ? "axe" : null, s.sword() < 1 ? "sword" : null);
             boolean wood = !noWood(b, p), stone = wood && !noStone(b, p);
             if (!wood)
-                out.add(new Step("tools", 70, "You need tools, but there are no trees anywhere near here (a flat world?). "
+                out.add(new Step("tools", 70, "You need tools, but I can't find any trees within about 100 blocks. "
                         + "Give me some logs and cobblestone, or move somewhere with trees, and I'll make them.", "", null, false, 10));
             else if (!stone)
                 out.add(new Step("tools", 70, "You need tools. There are trees but no stone in reach, so I can only make wooden ones until we find stone.",
@@ -153,7 +153,9 @@ public final class Survival {
         if (!s.base() && build && !s.night())
             out.add(new Step("base", 60, "You don't have a base yet: a small house with a chest, crafting table, furnace and torches.",
                     "find a good spot for your starter base", null, true, 15));
-        if (!s.bed())
+        if (!s.bed() && noWood(b, p))
+            out.add(new Step("bed", 50, "You have no bed, and a bed needs 3 wool and 3 planks: there are no trees near here for planks.", "", null, false, 15));
+        else if (!s.bed())
             out.add(new Step("bed", 50, "You have no bed or spawn point: if you die you'll respawn far away.",
                     "make you a bed (it needs 3 wool, so it may hunt sheep)",
                     gather ? () -> new FetchTask(Items.WHITE_BED, 1, false, pid).noAi() : null, !full, 15));
@@ -445,12 +447,15 @@ public final class Survival {
 
     /** No trees within reach and no wood anywhere it can use (a flat world, a desert...). */
     static boolean noWood(BotBrain b, ServerPlayer p) {
-        Item[] logs = {Items.OAK_LOG, Items.SPRUCE_LOG, Items.BIRCH_LOG, Items.JUNGLE_LOG, Items.ACACIA_LOG, Items.DARK_OAK_LOG, Items.MANGROVE_LOG, Items.CHERRY_LOG};
-        for (Item it : logs) if (b.count(it) > 0 || count(p, it) > 0 || Storage.countInStorage(b, it) > 0) return false;
-        for (Item it : new Item[]{Items.OAK_PLANKS, Items.SPRUCE_PLANKS, Items.BIRCH_PLANKS, Items.STICK})
-            if (b.count(it) > 0 || count(p, it) > 0 || Storage.countInStorage(b, it) > 0) return false;
-        for (Item it : logs) if (!b.scan().farSources(it, b.bot.blockPosition(), 6).isEmpty()) return false;
-        return true;
+        // any wood from any mod: logs or planks on hand, in the bot, or in storage
+        for (ItemStack s : allOf(p)) if (s.is(net.minecraft.tags.ItemTags.LOGS) || s.is(net.minecraft.tags.ItemTags.PLANKS) || s.is(Items.STICK)) return false;
+        for (int i = 0; i < b.inv().getContainerSize(); i++) {
+            ItemStack s = b.inv().getItem(i);
+            if (s.is(net.minecraft.tags.ItemTags.LOGS) || s.is(net.minecraft.tags.ItemTags.PLANKS)) return false;
+        }
+        for (Item it : new Item[]{Items.OAK_LOG, Items.SPRUCE_LOG, Items.BIRCH_LOG, Items.JUNGLE_LOG, Items.OAK_PLANKS, Items.SPRUCE_PLANKS})
+            if (Storage.countInStorage(b, it) > 0) return false;
+        return !b.scan().anyTreeNearby(b.bot.blockPosition(), 8);
     }
 
     /** No stone within reach and none on hand (cobblestone, or deepslate/blackstone that work the same). */

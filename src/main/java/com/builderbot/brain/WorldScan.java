@@ -262,6 +262,33 @@ public class WorldScan {
         return out;
     }
 
+    private Boolean anyTree;
+
+    /** Is there any real tree (any wood, any mod) within reach? */
+    public boolean anyTreeNearby(BlockPos from, int chunks) {
+        if (anyTree != null) return anyTree;
+        for (Item it : sources.keySet()) if (new net.minecraft.world.item.ItemStack(it).is(net.minecraft.tags.ItemTags.LOGS)) return anyTree = true;
+        int cx0 = from.getX() >> 4, cz0 = from.getZ() >> 4;
+        for (int ring = 0; ring <= chunks; ring++)
+            for (int cx = cx0 - ring; cx <= cx0 + ring; cx++)
+                for (int cz = cz0 - ring; cz <= cz0 + ring; cz++) {
+                    if (Math.max(Math.abs(cx - cx0), Math.abs(cz - cz0)) != ring || !level.hasChunk(cx, cz)) continue;
+                    net.minecraft.world.level.chunk.LevelChunkSection[] secs = level.getChunk(cx, cz).getSections();
+                    for (int si = 0; si < secs.length; si++) {
+                        net.minecraft.world.level.chunk.LevelChunkSection sec = secs[si];
+                        if (sec == null || sec.hasOnlyAir() || !sec.maybeHas(st -> st.is(BlockTags.LOGS) && !madeWood(st))) continue;
+                        int baseY = level.getSectionYFromSectionIndex(si) << 4;
+                        for (int x = 0; x < 16; x++) for (int y = 0; y < 16; y++) for (int z = 0; z < 16; z++) {
+                            BlockState st = sec.getBlockState(x, y, z);
+                            if (!st.is(BlockTags.LOGS) || madeWood(st)) continue;
+                            BlockPos p = new BlockPos((cx << 4) + x, baseY + y, (cz << 4) + z);
+                            if (partOfTree(p)) return anyTree = true;
+                        }
+                    }
+                }
+        return anyTree = false;
+    }
+
     public boolean hasFarSource(Item item, BlockPos from) {
         return !farSources(item, from, 8).isEmpty();
     }

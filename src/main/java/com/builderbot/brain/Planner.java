@@ -262,24 +262,60 @@ public final class Planner {
             seen.add(cur);
             List<Option> os = options(b.level(), cur);
             if (os.isEmpty()) {
-                sb.append(depth == 0 ? "" : ", and ").append("nothing makes ").append(BotBrain.name(cur))
-                        .append(" and I can't find any to mine or in your chests");
+                sb.append(depth == 0 ? "" : ", and ").append(missingReason(b, cur));
                 break;
             }
-            Item blocker = null;
+            // explain with the normal recipe: the one with the fewest missing parts, never "recolor an existing one"
+            Option best = null;
+            List<Item> bestMissing = null;
+            int bestScore = Integer.MAX_VALUE;
+            String outPath = BuiltInRegistries.ITEM.getKey(cur).getPath();
+            String suffix = outPath.contains("_") ? outPath.substring(outPath.lastIndexOf('_')) : outPath;
             for (Option o : os) {
+                List<Item> missing = new ArrayList<>();
+                boolean recolor = false;
                 for (Ingredient ing : o.inputs()) {
-                    double best = INF;
-                    for (ItemStack c : ing.getItems()) best = Math.min(best, ctx.cost(c.getItem(), 1, new HashSet<>(seen)));
-                    if (best >= INF && ing.getItems().length > 0) { blocker = ing.getItems()[0].getItem(); break; }
+                    ItemStack[] c = ing.getItems();
+                    if (c.length == 0) continue;
+                    String ip = BuiltInRegistries.ITEM.getKey(c[0].getItem()).getPath();
+                    if (ip.endsWith(suffix) && !ip.equals(outPath)) recolor = true; // bed + dye -> bed
+                    double bestC = INF;
+                    for (ItemStack x : c) bestC = Math.min(bestC, ctx.cost(x.getItem(), 1, new HashSet<>(seen)));
+                    if (bestC >= INF && !missing.contains(c[0].getItem())) missing.add(c[0].getItem());
                 }
-                if (blocker != null) break;
+                int score = missing.size() * 10 + (recolor ? 100 : 0);
+                if (score < bestScore) { bestScore = score; best = o; bestMissing = missing; }
             }
-            if (blocker == null || seen.contains(blocker)) break;
-            sb.append(depth == 0 ? "" : ", which ").append(depth == 0 ? BotBrain.name(cur) + " needs " : "needs ").append(BotBrain.name(blocker));
-            cur = blocker;
+            if (best == null || bestMissing.isEmpty()) break;
+            if (depth == 0) {
+                java.util.Map<String, Integer> parts = new java.util.LinkedHashMap<>();
+                for (Ingredient ing : best.inputs()) {
+                    ItemStack[] c = ing.getItems();
+                    if (c.length > 0) parts.merge(BotBrain.name(c[0].getItem()) + (c.length > 1 ? " (any kind)" : ""), 1, Integer::sum);
+                }
+                sb.append(BotBrain.name(cur)).append(" is made from ")
+                        .append(String.join(" + ", parts.entrySet().stream().map(e -> e.getValue() + " " + e.getKey()).toList()))
+                        .append(". I'm missing ").append(String.join(" and ", bestMissing.stream().map(BotBrain::name).toList()));
+            } else {
+                sb.append(", which needs ").append(String.join(" and ", bestMissing.stream().map(BotBrain::name).toList()));
+            }
+            Item next = bestMissing.get(0);
+            if (seen.contains(next)) break;
+            cur = next;
         }
         return sb.toString();
+    }
+
+    /** Why a raw material can't be had here, in plain words. */
+    private static String missingReason(BotBrain b, Item it) {
+        String n = BotBrain.name(it);
+        ItemStack s = new ItemStack(it);
+        if (s.is(net.minecraft.tags.ItemTags.LOGS)) return "there are no " + n + " trees within about 100 blocks of me";
+        if (s.is(net.minecraft.tags.ItemTags.WOOL)) return "there are no sheep around (I need at least 3 so I can leave 2) and no wool in your chests";
+        net.minecraft.world.entity.EntityType<?> prey = HuntTask.preyFor(it);
+        if (prey != null) return "there are no " + prey.getDescription().getString().toLowerCase() + "s around (I leave at least 2 of each) and none in your chests";
+        if (Ores.info(b.level(), it) != null) return "there's no " + n + " I can reach from here";
+        return "nothing makes " + n + " and I can't find any to mine or in your chests";
     }
 
     /** Ways to get an item that aren't recipes or nearby mining: expeditions, portal trips, hunting. */
