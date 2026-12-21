@@ -842,7 +842,7 @@ public class BotBrain {
             String next = bot.getQueue().remove(0);
             ServerPlayer who = boss != null ? level().getServer().getPlayerList().getPlayer(boss) : own;
             if (who != null) {
-                say("Next on my list: " + next);
+                if (!next.startsWith("buildplaced ")) say("Next on my list: " + next);
                 UUID prev = com.builderbot.BotCommands.REMOTE_TARGET.get();
                 com.builderbot.BotCommands.REMOTE_TARGET.set(bot.getUUID());
                 try {

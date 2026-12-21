@@ -156,9 +156,11 @@ public final class BotCommands {
                             bot.getQueue().add(cmd);
                             bot.botBrain().say("Added to my list (#" + bot.getQueue().size() + "): " + cmd);
                         }))))
+                .then(Commands.literal("buildplaced").then(Commands.argument("spec", StringArgumentType.greedyString())
+                        .executes(c -> withBot(c, (bot, p) -> buildPlaced(bot, p, StringArgumentType.getString(c, "spec"))))))
                 .then(Commands.literal("queue")
                         .executes(c -> withBot(c, (bot, p) -> bot.botBrain().say(bot.getQueue().isEmpty() ? "My to-do list is empty."
-                                : "To do next: " + String.join("; ", bot.getQueue()) + ".")))
+                                : "To do next: " + String.join("; ", bot.getQueue().stream().map(BotCommands::queueText).toList()) + ".")))
                         .then(Commands.literal("clear").executes(c -> withBot(c, (bot, p) -> { bot.getQueue().clear(); bot.botBrain().say("To-do list cleared."); }))))
                 // ---- history, stats, personality, recall
                 .then(Commands.literal("history").executes(c -> withBot(c, (bot, p) -> {
@@ -1445,8 +1447,43 @@ public final class BotCommands {
             return;
         }
         bot.botBrain().setBoss(player.getUUID());
+        // already busy (or other schematics waiting): this one goes on the list and starts when the last one is done
+        if (bot.botBrain().currentJob() != null || !bot.getQueue().isEmpty()) {
+            String entry = "buildplaced " + String.join("|", file, owner, String.valueOf(anchor.getX()), String.valueOf(anchor.getY()),
+                    String.valueOf(anchor.getZ()), rot.name(), mir.name());
+            bot.getQueue().add(entry);
+            int waiting = (int) bot.getQueue().stream().filter(q -> q.startsWith("buildplaced ")).count();
+            com.builderbot.brain.Task cur = bot.botBrain().currentJob();
+            String now = cur == null ? null : cur.describe();
+            bot.botBrain().say("Got it: " + machineName(file) + " at " + anchor.toShortString() + " is #" + bot.getQueue().size() + " on my list"
+                    + (now != null ? ", I'll start it after " + now : "") + ". (" + waiting + " schematic" + (waiting == 1 ? "" : "s")
+                    + " waiting. Say \"queue\" to see them, \"queue clear\" to cancel.)");
+            return;
+        }
         if (startBuild(bot, player, path, anchor, rot, mir)) {
-            bot.botBrain().say("Building it right where you placed it. I'll get the materials as I go, piece by piece.");
+            bot.botBrain().say("Building it right where you placed it. I'll get the materials as I go, piece by piece."
+                    + " Hand me more placed schematics any time and I'll build them one after another.");
+        }
+    }
+
+    /** A placed schematic waiting on the to-do list: "file|owner|x|y|z|rotation|mirror". */
+    private static void buildPlaced(BuilderBotEntity bot, ServerPlayer player, String spec) {
+        String[] f = spec.split("\\|");
+        if (f.length < 7) { bot.botBrain().say("That list entry is broken, skipping it."); return; }
+        Path path = Schematics.resolve(f[0], f[1].isEmpty() ? null : f[1]);
+        if (path == null) { bot.botBrain().say("I can't find the file " + f[0] + " any more, skipping it."); return; }
+        BlockPos anchor;
+        Rotation rot = Rotation.NONE;
+        Mirror mir = Mirror.NONE;
+        try {
+            anchor = new BlockPos(Integer.parseInt(f[2]), Integer.parseInt(f[3]), Integer.parseInt(f[4]));
+        } catch (NumberFormatException e) { bot.botBrain().say("That list entry is broken, skipping it."); return; }
+        try { rot = Rotation.valueOf(f[5]); } catch (Exception ignored) { }
+        try { mir = Mirror.valueOf(f[6]); } catch (Exception ignored) { }
+        if (startBuild(bot, player, path, anchor, rot, mir)) {
+            int left = (int) bot.getQueue().stream().filter(q -> q.startsWith("buildplaced ")).count();
+            bot.botBrain().say("Starting " + machineName(f[0]) + " at " + anchor.toShortString() + "."
+                    + (left > 0 ? " " + left + " more schematic" + (left == 1 ? "" : "s") + " after this." : " That's the last one on my list."));
         }
     }
 
@@ -1625,6 +1662,13 @@ public final class BotCommands {
         };
         c.getSource().sendSuccess(() -> Component.literal("[Builder Bot] " + msg + " Change it: /bot progress remote | phone | bar | off"), false);
         return 1;
+    }
+
+    /** A to-do list entry, readable. */
+    static String queueText(String q) {
+        if (!q.startsWith("buildplaced ")) return q;
+        String[] f = q.substring(12).split("\\|");
+        return f.length < 5 ? "build a schematic" : "build " + machineName(f[0]) + " at " + f[2] + ", " + f[3] + ", " + f[4];
     }
 
     /** Group remotes: control all linked bots at once, or one at a time. */

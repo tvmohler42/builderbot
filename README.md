@@ -267,6 +267,13 @@ loaded) and the nearest place to dig it up. Fetching, gathering and building tel
 
 
 
+
+### Hand it several schematics
+
+Place a Create schematic where you want it and right-click the bot with it. While it's still building, place and hand it more:
+each one goes on its to-do list (with its exact spot and rotation) and it starts the next as soon as one is finished.
+"queue" shows the list, "queue clear" cancels the rest. The list survives restarts.
+
 ### Progress has its own spot
 
 Job progress no longer sits on your screen the whole time. It shows in a **Progress** panel beside the remote's screen, and in a
@@ -280,6 +287,7 @@ at the top of the screen), `/bot progress off`, `/bot progress remote` (default)
   **Only <name>** (one at a time). **Next bot** steps through them.
 - Commands: `/bot remote` (list), `/bot remote all`, `/bot remote one [name]`, `/bot remote next`, `/bot remote unlink <name>`.
   Voice: "all bots", "just you", "next bot".
+- In "All bots" mode, `/bot ...` typed in chat goes to every linked bot too (the remote just has to be in your inventory).
 
 ### It protects you, even mid-job
 
