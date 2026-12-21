@@ -50,7 +50,7 @@ public final class Planner {
 
     static final double EXPEDITION_COST = 20, NETHER_COST = 40, END_COST = 50, HUNT_COST = 6;
 
-    static final double INF = 1e9;
+    public static final double INF = 1e9;
     private static final int MAX_DEPTH = 9;
 
     private static final Map<String, Kind> KINDS = new HashMap<>();
