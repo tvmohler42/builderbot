@@ -539,6 +539,8 @@ public final class BotCommands {
 
     /** Set by the phone's network packet so commands go to the linked bot, wherever it is. */
     public static final ThreadLocal<UUID> REMOTE_TARGET = new ThreadLocal<>();
+    /** The text of the /bot command being run (so a far, unloaded bot can be woken and given the same command). */
+    public static final ThreadLocal<String> PENDING_COMMAND = new ThreadLocal<>();
 
     private static final SuggestionProvider<CommandSourceStack> FARMS = (ctx, builder) -> {
         BuilderBotEntity bot = quietBot(ctx.getSource());
@@ -2171,7 +2173,7 @@ public final class BotCommands {
         BuilderBotEntity bot = nearestBot(c.getSource(), player);
         if (bot == null) return 0;
         boolean far = player.level() != bot.level() || player.distanceToSqr(bot) > 48 * 48;
-        if (far && bot.botBrain().mayTeleport()) { // too far to walk: just pop over
+        if (far) { // too far to walk: you called, so it pops straight over (any distance, any dimension)
             bot.botBrain().stop();
             bot.botBrain().setBoss(player.getUUID());
             bot.botBrain().say("You're far away, so I'm teleporting to you!" + (bot.botBrain().hasPausedJob()
@@ -2283,8 +2285,19 @@ public final class BotCommands {
     @Nullable
     private static BuilderBotEntity nearestBot(CommandSourceStack src, ServerPlayer player) {
         UUID linked = REMOTE_TARGET.get();
+        boolean explicit = linked != null;
         if (linked == null) linked = BotRemoteItem.linked(player.getMainHandItem());
         if (linked == null) linked = BotRemoteItem.linked(player.getOffhandItem());
+        if (linked == null) { // a remote anywhere in your inventory counts, not just in your hand
+            for (int i = 0; i < player.getInventory().getContainerSize() && linked == null; i++) {
+                net.minecraft.world.item.ItemStack s = player.getInventory().getItem(i);
+                if (s.getItem() instanceof BotRemoteItem) linked = BotRemoteItem.linked(s);
+            }
+            if (linked != null) {
+                BuilderBotEntity near = quietNearest(player); // a bot right next to you still wins over a pocketed remote
+                if (near != null && player.distanceToSqr(near) < 16 * 16) return near;
+            }
+        }
         if (linked != null) {
             for (ServerLevel l : player.getServer().getAllLevels()) {
                 if (l.getEntity(linked) instanceof BuilderBotEntity b && b.isAlive()) {
@@ -2293,11 +2306,23 @@ public final class BotCommands {
                     return null;
                 }
             }
-            src.sendFailure(Component.literal("Your linked bot isn't loaded right now (it's probably far away in unloaded chunks)."));
+            // not loaded: wake it up wherever it is, and run this command when it appears
+            if (!explicit && RemoteReach.wake(player, linked, PENDING_COMMAND.get() == null ? "come" : PENDING_COMMAND.get())) return null;
+            src.sendFailure(Component.literal("I can't find your linked bot. It may have been picked up, or it hasn't been loaded since 9.9 (go near it once)."));
             return null;
         }
         BuilderBotEntity bot = quietNearest(player);
-        if (bot == null) src.sendFailure(Component.literal("No Builder Bot within 64 blocks. Craft one and place it, or hold its remote."));
+        if (bot == null) { // nothing nearby: your nearest loaded bot anywhere
+            for (ServerLevel l : player.getServer().getAllLevels())
+                for (net.minecraft.world.entity.Entity e : l.getAllEntities())
+                    if (e instanceof BuilderBotEntity b && b.isAlive() && b.isOwner(player)
+                            && (bot == null || (b.level() == player.level() && (bot.level() != player.level() || player.distanceToSqr(b) < player.distanceToSqr(bot))))) bot = b;
+        }
+        if (bot == null) {
+            var mine = RemoteReach.ownedBy(player.server, player.getUUID());
+            if (!mine.isEmpty() && RemoteReach.wake(player, mine.get(0), PENDING_COMMAND.get() == null ? "come" : PENDING_COMMAND.get())) return null;
+            src.sendFailure(Component.literal("You don't have a Builder Bot yet. Craft one and place it."));
+        }
         return bot;
     }
 

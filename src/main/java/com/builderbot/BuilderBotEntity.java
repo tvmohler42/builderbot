@@ -485,6 +485,7 @@ public class BuilderBotEntity extends PathfinderMob {
         super.customServerAiStep();
         if (tickCount % 20 == 0 && getHealth() < getMaxHealth()) heal((getLastHurtByMob() == null ? 1.0F : 0.5F) * (1 + armorLevel * 0.5F)); // self-repair
         if (tickCount % 10 == 0) showAreas();
+        if (tickCount % 100 == 7) RemoteReach.note(this); // remember where it is, so remotes reach it from anywhere
         if (tickCount % 8 == 0) showProblems();
         if (pendingWakeUp) {
             wakeUpAtHome();

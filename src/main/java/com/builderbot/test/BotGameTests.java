@@ -565,4 +565,21 @@ public class BotGameTests {
             check(h, b.energyPercent() > 50, "a 32-block build used too much power: " + b.energyPercent() + "% left");
         });
     }
+
+    // ================================================================ remote from any distance (9.9)
+
+    @GameTest(template = "arena", batch = "remote_far", timeoutTicks = 400)
+    public static void remoteInYourPocketCallsAFarBot(GameTestHelper h) {
+        var b = bot(h);
+        ServerPlayer p = player(h);
+        b.setOwner(p.getUUID());
+        ItemStack remote = new ItemStack(BuilderBotMod.REMOTE.get());
+        remote.getOrCreateTag().putUUID("Bot", b.getUUID());
+        remote.getOrCreateTag().putString("BotName", b.getName().getString());
+        p.getInventory().setItem(9, remote); // in the backpack, not in hand
+        var far = b.position().add(70, 0, 0);
+        p.moveTo(far.x, far.y, far.z, 0, 0);
+        h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack().withPermission(4), "bot come");
+        h.succeedWhen(() -> check(h, b.distanceToSqr(p) < 10 * 10, "bot is still " + (int) Math.sqrt(b.distanceToSqr(p)) + " blocks away"));
+    }
 }

@@ -68,8 +68,8 @@ public class ChargeTask extends Task {
         if (got > 0) {
             b.bot.setEnergy(b.bot.getEnergy() + got);
             emptyTicks = 0;
-            if (b.bot.tickCount % 10 == 0 && b.level() instanceof net.minecraft.server.level.ServerLevel sl)
-                sl.sendParticles(ParticleTypes.ELECTRIC_SPARK, b.bot.getX(), b.bot.getY() + 1, b.bot.getZ(), 4, 0.3, 0.5, 0.3, 0.05);
+            if (b.bot.tickCount % 10 == 0)
+                b.level().sendParticles(ParticleTypes.ELECTRIC_SPARK, b.bot.getX(), b.bot.getY() + 1, b.bot.getZ(), 4, 0.3, 0.5, 0.3, 0.05);
             return Status.RUNNING;
         }
         // the dock is empty: feed it coal we carry, or wait a bit for its power to come in

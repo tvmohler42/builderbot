@@ -61,7 +61,7 @@ public class Crews extends SavedData {
         return server.overworld().getDataStorage().computeIfAbsent(Crews::load, Crews::new, "builderbot_crews");
     }
 
-    static Crews load(CompoundTag tag) {
+    public static Crews load(CompoundTag tag) {
         Crews c = new Crews();
         for (Tag t : tag.getList("Crews", Tag.TAG_COMPOUND)) {
             try { c.crews.add(Crew.load((CompoundTag) t)); } catch (Exception ignored) {}
