@@ -71,8 +71,8 @@ public class FarTripTask extends Task {
                 if (l.dimension() != net.minecraft.world.level.Level.OVERWORLD) return fail(b, "I can only go on resource trips in the Overworld");
                 origin = b.bot.blockPosition();
                 originDim = l.dimension();
-                var found = l.findClosestBiome3d(want, origin, 6400, 32, 64);
-                if (found == null) return fail(b, "there's nowhere within 6400 blocks with " + BotBrain.name(item));
+                var found = l.findClosestBiome3d(want, origin, 3200, 64, 64);
+                if (found == null) return fail(b, "there's nowhere within 3200 blocks with " + BotBrain.name(item));
                 target = found.getFirst();
                 b.say("No " + BotBrain.name(item) + " around here, so I'm teleporting to some " + Places.direction(origin, target) + " away. Back soon!");
                 l.getChunkSource().addRegionTicket(TicketType.PORTAL, new ChunkPos(target), 3, target);

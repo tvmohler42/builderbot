@@ -56,6 +56,10 @@ public class SurvivalEvents {
     /** Inside the bot you're protected like a suit of armor: the bot takes the hits (and you don't drown, burn or suffocate). */
     @SubscribeEvent
     public static void onPilotHurt(net.minecraftforge.event.entity.living.LivingAttackEvent event) {
+        try { pilotHurt(event); } catch (Exception e) { BuilderBotMod.LOG.error("Builder Bot: suit protection error", e); }
+    }
+
+    private static void pilotHurt(net.minecraftforge.event.entity.living.LivingAttackEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer p) || !(p.getVehicle() instanceof BuilderBotEntity bot)) return;
         var src = event.getSource();
         if (src.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)) return; // /kill, the void
@@ -68,8 +72,13 @@ public class SurvivalEvents {
 
     @SubscribeEvent
     public static void onRespawn(PlayerEvent.PlayerRespawnEvent event) {
+        try { respawn(event); } catch (Exception e) { BuilderBotMod.LOG.error("Builder Bot: death recovery error", e); }
+    }
+
+    private static void respawn(PlayerEvent.PlayerRespawnEvent event) {
         if (event.isEndConquered() || !BotConfig.SURVIVAL_RECOVERY.get()) return;
         if (!(event.getEntity() instanceof ServerPlayer p)) return;
+        if (p.serverLevel().getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_KEEPINVENTORY)) return; // nothing dropped
         Optional<GlobalPos> died = p.getLastDeathLocation();
         if (died.isEmpty()) return;
         List<BuilderBotEntity> bots;

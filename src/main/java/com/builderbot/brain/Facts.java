@@ -142,7 +142,8 @@ public final class Facts {
     public static String describeMob(ServerLevel l, EntityType<?> type) {
         String name = type.getDescription().getString();
         List<String> bits = new ArrayList<>();
-        var e = type.create(l);
+        net.minecraft.world.entity.Entity e;
+        try { e = type.create(l); } catch (Throwable t) { e = null; }
         if (e instanceof LivingEntity le) {
             Temper t = temper(le);
             bits.add(t == Temper.HOSTILE ? "hostile (attacks you)" : t == Temper.NEUTRAL ? "neutral (only fights back)" : "passive (harmless)");

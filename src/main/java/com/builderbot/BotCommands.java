@@ -1220,7 +1220,8 @@ public final class BotCommands {
         for (net.minecraft.world.entity.EntityType<?> type : net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE) {
             String path = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(type).getPath().replace('_', ' ');
             if (!(path.equals(w) || path.equals(single) || type.getDescription().getString().equalsIgnoreCase(w))) continue;
-            var probe = type.create(p.serverLevel());
+            net.minecraft.world.entity.Entity probe;
+            try { probe = type.create(p.serverLevel()); } catch (Throwable t) { probe = null; }
             boolean living = probe instanceof net.minecraft.world.entity.LivingEntity;
             if (probe != null) probe.discard();
             if (!living) continue; // arrows, boats... are items too

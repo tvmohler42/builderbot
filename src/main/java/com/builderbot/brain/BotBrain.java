@@ -746,7 +746,28 @@ public class BotBrain {
         return true;
     }
 
+    private long lastCrashSay;
+
+    /** Never let a surprise in the bot's own thinking take the whole server down: log it, stop that job, carry on. */
     public void tick() {
+        try {
+            tickInner();
+        } catch (Exception e) {
+            BuilderBotMod.LOG.error("Builder Bot hit an error (caught, server keeps running)", e);
+            try {
+                if (level().getGameTime() - lastCrashSay > 1200) {
+                    lastCrashSay = level().getGameTime();
+                    say("Oops, something went wrong in my head (" + e.getClass().getSimpleName() + "). I stopped what I was doing.");
+                }
+                stack.clear();
+                land();
+                bot.getNavigation().stop();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void tickInner() {
         if (bot.isPiloted()) { // you're driving: no jobs, no wandering (it still keeps its chunks loaded)
             bot.getNavigation().stop();
             // mirror the jetpack state on the server (so servers don't think the suit is "floating" and kick you)
@@ -1059,6 +1080,9 @@ public class BotBrain {
     /** Nearly full in the middle of a job: put loose things in storage, then carry on (keeps tools, food, torches and what the job needs). */
     private void fullInventoryCheck() {
         if (stack.isEmpty() || stack.peekLast() instanceof DepositTask || Cards.freeSlots(this) > 6 || Storage.containers(this).isEmpty()) return;
+        Task root0 = stack.peekLast();
+        if (root0 instanceof FetchTask || root0 instanceof GiveTask || root0 instanceof GuideTask || root0 instanceof SequenceTask
+                || root0 instanceof GoToTask || root0 instanceof RecoverDropsTask || root0 instanceof FarTripTask) return;
         java.util.Set<net.minecraft.world.item.Item> keep = new java.util.HashSet<>(itemsBeingObtained());
         for (Task t : stack) if (t instanceof BuildTask bt) keep.addAll(bt.neededItems(this));
         java.util.Map<net.minecraft.world.item.Item, Integer> loose = new java.util.LinkedHashMap<>();
