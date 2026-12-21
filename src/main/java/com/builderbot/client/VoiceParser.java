@@ -217,6 +217,7 @@ public final class VoiceParser {
             String what = tm.group(1).trim();
             return Result.cmd((low.contains("point me") ? "pointme " : "takeme ") + what);
         }
+        if (has(low, "what stage", "where are we at", "how far along", "our progress", "my progress", "what age", "what tier are we")) return Result.cmd("stage");
         // facts: "what is a blaze rod", "is netherite valuable", "what's a hoglin"
         Matcher wi = Pattern.compile("\\b(?:what is|what's|whats|what are|tell me what) (?:an? |the )?(.+?)(?: for| used for)?$").matcher(low.trim());
         if (wi.find() && !wi.group(1).matches("(next|the plan|up|happening|going on|your name|wrong|my stage|our stage)") && !wi.group(1).startsWith("recipe")

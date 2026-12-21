@@ -170,9 +170,19 @@ public final class Survival {
                 out.add(new Step("light", 35, "About " + torches + " torches would stop mobs spawning on the open ground around your base.",
                         "light up the base (about " + torches + " torches)", () -> new LightTask(b.bot.getHome(), BotConfig.SURVIVAL_LIGHT_RADIUS.get()), !full, 20));
         }
-        if (s.pick() >= 2 && s.armor() >= 15 && !s.createStarted())
-            out.add(new Step("create", 20, "You're ready for Create: make andesite alloy (andesite + iron nuggets), then a water wheel, "
-                    + "shafts and a mechanical press. Say \"how do I make <thing>\" for any recipe.", "", null, false, 60));
+        // the long game: diamonds, enchanting, the Nether... and the Create path (from what's actually on hand)
+        if (s.pick() >= 2 && !s.night()) {
+            Progression.Have h = Progression.have(b, p);
+            boolean vanilla = false, create = false;
+            for (Progression.Goal g : Progression.next(h)) {
+                if (g.create() ? create : vanilla) continue;
+                if (g.create()) create = true; else vanilla = true;
+                Supplier<Task> job = gather && g.makes() != null ? () -> new FetchTask(g.makes().get(), g.count(), false, pid).noAi() : null;
+                out.add(new Step("goal_" + g.key(), g.create() ? 28 : 30, g.advice(),
+                        g.makes() == null ? "" : "make " + (g.count() > 1 ? g.count() + " " : "") + BotBrain.name(g.makes().get()).toLowerCase(), job, !full, 20));
+                if (vanilla && create) break;
+            }
+        }
         out.sort((x, y) -> y.urgency() - x.urgency());
         return out;
     }

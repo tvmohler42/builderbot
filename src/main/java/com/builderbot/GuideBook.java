@@ -37,6 +37,7 @@ public final class GuideBook {
             "§6§lGear§r\n§o\"suit me up\"§r\n  best armor\n§o\"bring my diamond sword\"§r\n\nArmor chests:\n§o/bot armory add§r\n\nHand it an item: it gives it back and says what you can make.",
             "§6§lRecipes§r\nIt knows every recipe in the pack.\n§o\"how do I make a piston\"§r\nshows it, with the 3x3 layout.\n§o/bot crafting§r\nopens its built-in crafting table.",
             "§6§lIts handbook§r\n§o\"teach me enchanting\"§r\n§o\"how do I fight a blaze\"§r\n§o/bot handbook nether§r\n  a chapter as a book\nIt gives tips when they fit. §o\"tips off\"§r",
+            "§6§lWhat is it?§r\n§o\"what is a blaze rod\"§r\n§o\"is netherite valuable\"§r\n§o\"what's a hoglin\"§r\nFacts from the game itself, modded things too.\n§o\"what stage are we\"§r\nwhere we are, what's next.",
             "§6§l7 Finding things§r\n§o\"take me to diamonds\"§r\n§o\"take me to a village\"§r\n§o\"where can I find a desert\"§r\n§o\"help me find cows\"§r\n§o\"take me home\"§r",
             "§6§lHow it guides§r\nIt walks ahead and waits for you. A glowing trail points the way, and a light column marks the spot.\n\n§o\"point me to ...\"§r\n= trail only.",
             "§6§lWhere is it?§r\n§o/bot where <item>§r\nWhat it has, what's in your chests, where to dig.\n\n§o/bot places§r\nstructures it can find.\n§o/bot scout§r maps the area.",

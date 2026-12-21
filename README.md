@@ -274,6 +274,28 @@ loaded) and the nearest place to dig it up. Fetching, gathering and building tel
 
 
 
+
+### Minecraft knowledge and decisions
+
+Four layers: **knowledge** (Facts from the game's registries, tags, tiers, rarity, food and fuel values and mob
+attributes, so modded things work; the handbook; every recipe via the Planner), **decisions** (survival needs,
+progression, danger, inventory, valuables), **planning** (the Planner) and **doing** (the jobs). Routine decisions are
+local; the AI brain gets a `minecraft_knowledge` tool and the current progress for harder requests.
+
+- **What is it?** "what is a blaze rod", "is netherite valuable", "what's a hoglin" (`/bot whatis`): tier, food,
+  fuel, valuable or renewable, how it's obtained, recipes it's used in; or a mob's temper, health, damage and danger.
+- **Progression:** "what stage are we" (`/bot stage`): from what you, the bot and your chests hold (and machines
+  placed nearby). After iron it plans shield, bucket, diamonds, enchanting, a Nether portal, blaze rods, brewing,
+  netherite and the End, and the Create path: andesite alloy, power, press, mixer and blaze burner, brass, automation,
+  a factory. "what should I do next" and the survival plan use it.
+- **Danger:** it sizes up any mob (modded too) against its own strength and won't pick fights it can't win (it always
+  still defends you). In lava it gets straight out (flying if it can); on fire it heads for water.
+- **Full inventory:** mid-job it drops loose things in storage (keeping tools, food, torches and what the job still
+  needs) and carries on.
+- **Saving valuables:** when a recipe accepts several items it never spends diamonds, netherite, enchanted or rare
+  things if something cheaper works, and material swaps never use them.
+- **Death recovery** now works in every mode: when you respawn it brings back what you dropped.
+
 ### The bot's handbook, recipes and built-in crafting table
 
 - **Handbook** (written in its own words, covering what the official guide books cover, plus Create): survival, ore

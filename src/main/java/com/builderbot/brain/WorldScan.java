@@ -41,7 +41,11 @@ public class WorldScan {
             "create:mechanical_press", "create:mechanical_mixer", "create:millstone",
             "create:crushing_wheel_controller", "create:mechanical_saw", "create:mechanical_crafter",
             "create:basin", "create:depot",
-            "minecraft:nether_portal", "minecraft:end_portal");
+            "minecraft:nether_portal", "minecraft:end_portal",
+            // progression landmarks (placed ones count as "have")
+            "create:water_wheel", "create:large_water_wheel", "create:windmill_bearing", "create:steam_engine", "create:blaze_burner",
+            "create:deployer", "create:mechanical_arm", "create:track_station", "create:shaft", "create:cogwheel", "create:brass_casing",
+            "minecraft:enchanting_table", "minecraft:brewing_stand");
 
     private static final Map<BlockState, Set<Item>> DROP_CACHE = new HashMap<>();
 
