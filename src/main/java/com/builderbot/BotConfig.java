@@ -26,6 +26,7 @@ public final class BotConfig {
     public static final ForgeConfigSpec.BooleanValue DEFEND_OWNER, ALLOW_FLIGHT, SURVIVAL_FLIGHT;
     public static final ForgeConfigSpec.DoubleValue FLIGHT_SPEED;
     // survival companion mode
+    public static final ForgeConfigSpec.BooleanValue SURVIVAL_RESCUE_TELEPORT;
     public static final ForgeConfigSpec.BooleanValue SURVIVAL_ALLOWED, SURVIVAL_TELEPORT, SURVIVAL_GATHER, SURVIVAL_BUILD, SURVIVAL_RECOVERY;
     public static final ForgeConfigSpec.ConfigValue<String> SURVIVAL_AUTONOMY, SURVIVAL_COMBAT;
     public static final ForgeConfigSpec.IntValue SURVIVAL_FOLLOW_DISTANCE, SURVIVAL_HUNGER, SURVIVAL_LIGHT_RADIUS, SURVIVAL_MAX_TORCHES;
@@ -120,6 +121,8 @@ public final class BotConfig {
                 .define("combat", "defend", v -> v instanceof String s && java.util.Set.of("passive", "defend", "aggressive").contains(s));
         SURVIVAL_TELEPORT = b.comment("Let the bot teleport while survival mode is on (to you, into caves, to fights). Off keeps it a walking companion.")
                 .define("allowTeleport", false);
+        SURVIVAL_RESCUE_TELEPORT = b.comment("Even with teleporting off in survival mode, teleport to its owner the moment they're in danger.")
+                .define("rescueTeleport", true);
         SURVIVAL_FLIGHT = b.comment("Let the bot fly in survival mode (if allowFlight is on).").define("allowFlight", true);
         SURVIVAL_GATHER = b.comment("Let it gather, hunt, mine and craft on its own in survival mode (tools, food, iron, beds).").define("allowGathering", true);
         SURVIVAL_BUILD = b.comment("Let it offer shelters, a starter base and torches in survival mode (it always asks first).").define("allowBuilding", true);

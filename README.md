@@ -295,6 +295,8 @@ local; the AI brain gets a `minecraft_knowledge` tool and the current progress f
 - **Saving valuables:** when a recipe accepts several items it never spends diamonds, netherite, enchanted or rare
   things if something cheaper works, and material swaps never use them.
 - **Death recovery** now works in every mode: when you respawn it brings back what you dropped.
+- **Rescue teleport:** even in survival mode (where it normally walks or flies), the moment you're in danger it
+  teleports right next to you, between you and the threat. `rescueTeleport` in the survival config.
 
 ### The bot's handbook, recipes and built-in crafting table
 

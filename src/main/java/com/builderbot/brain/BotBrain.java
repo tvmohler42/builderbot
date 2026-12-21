@@ -228,6 +228,11 @@ public class BotBrain {
     // ------------------------------------------------------------------ job control
 
     /** Teleporting is allowed by the server config, and not switched off by survival mode. */
+    /** Coming to the rescue when you're in danger: teleporting is allowed even in survival mode (rescueTeleport). */
+    public boolean mayRescueTeleport() {
+        return BotConfig.ALLOW_TELEPORT.get() && (!bot.survival().on || BotConfig.SURVIVAL_TELEPORT.get() || BotConfig.SURVIVAL_RESCUE_TELEPORT.get());
+    }
+
     public boolean mayTeleport() {
         return BotConfig.ALLOW_TELEPORT.get() && (!bot.survival().on || BotConfig.SURVIVAL_TELEPORT.get());
     }
@@ -870,9 +875,11 @@ public class BotBrain {
                 lastRescueSay = level().getGameTime();
                 say(d2 > 24 * 24 ? "Hang on, I'm coming to help!" : "I've got it!");
             }
-            if (d2 > 24 * 24 && mayTeleport()) { teleportNear(foe.blockPosition()); d2 = bot.distanceToSqr(foe); }
+            // you're in danger: get there NOW (teleport even in survival mode), right between you and it
+            if (d2 > 10 * 10 && mayRescueTeleport()) { rescueJump(); d2 = bot.distanceToSqr(foe); }
         }
-        if (d2 > 12 * 12 && !mayTeleport() && mayFly() && (defending || chaseTicks > 40)) {
+        boolean canTp = defending ? mayRescueTeleport() : mayTeleport();
+        if (d2 > 12 * 12 && !canTp && mayFly() && (defending || chaseTicks > 40)) {
             flyTowards(foe.position(), 3);
             return true;
         }
@@ -880,8 +887,10 @@ public class BotBrain {
         bot.getLookControl().setLookAt(foe, 30.0F, 30.0F);
         if (d2 > 3.2 * 3.2) {
             if (chaseTicks % 10 == 1) bot.getNavigation().moveTo(foe, 1.35);
-            if ((chaseTicks > 60 || defending && chaseTicks > 30 && bot.getNavigation().isDone()) && d2 > (defending ? 8 * 8 : 20 * 20)
-                    && mayTeleport()) { teleportNear(foe.blockPosition()); chaseTicks = 2; }
+            if ((chaseTicks > 60 || defending && chaseTicks > 20) && d2 > (defending ? 6 * 6 : 20 * 20) && canTp) {
+                if (defending) rescueJump(); else teleportNear(foe.blockPosition());
+                chaseTicks = 2;
+            }
             return true;
         }
         bot.getNavigation().stop();
@@ -1001,6 +1010,22 @@ public class BotBrain {
     }
 
     private long lastTacticSay;
+
+    /** Pop in right next to you, on the side facing the threat (between you and it), with a puff of smoke. */
+    private void rescueJump() {
+        UUID oid = bot.getOwner();
+        ServerPlayer o = oid == null ? null : level().getServer().getPlayerList().getPlayer(oid);
+        BlockPos target = foe.blockPosition();
+        if (o != null && o.level() == level() && o.distanceToSqr(foe) < 16 * 16) {
+            Vec3 toward = foe.position().subtract(o.position());
+            toward = toward.lengthSqr() < 0.01 ? Vec3.ZERO : toward.normalize().scale(1.5);
+            target = BlockPos.containing(o.position().add(toward));
+        }
+        level().sendParticles(net.minecraft.core.particles.ParticleTypes.PORTAL, bot.getX(), bot.getY() + 1, bot.getZ(), 30, 0.3, 0.6, 0.3, 0.2);
+        if (!teleportNear(target)) teleportNear(foe.blockPosition());
+        level().sendParticles(net.minecraft.core.particles.ParticleTypes.PORTAL, bot.getX(), bot.getY() + 1, bot.getZ(), 30, 0.3, 0.6, 0.3, 0.2);
+        level().playSound(null, bot.blockPosition(), net.minecraft.sounds.SoundEvents.ENDERMAN_TELEPORT, net.minecraft.sounds.SoundSource.NEUTRAL, 0.6F, 1.2F);
+    }
     private boolean resumeAfterDeposit;
 
     /** In lava: fly or scramble straight out to the nearest safe ground. On fire on land: head for water if it's close. */
