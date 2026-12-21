@@ -75,7 +75,7 @@ public class SurvivalEvents {
         List<BuilderBotEntity> bots;
         synchronized (BuilderBotEntity.LOADED) { bots = new ArrayList<>(BuilderBotEntity.LOADED); }
         for (BuilderBotEntity bot : bots) {
-            if (!bot.isAlive() || !p.getUUID().equals(bot.getOwner()) || !bot.survival().on) continue;
+            if (!bot.isAlive() || !p.getUUID().equals(bot.getOwner())) continue; // always, not just in survival mode
             GlobalPos g = died.get();
             var brain = bot.botBrain();
             brain.setBoss(p.getUUID());

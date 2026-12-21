@@ -323,6 +323,7 @@ public class BotBrain {
         }
         if (!ok) quip("failed");
         if (root instanceof BuildTask rb && rb.name().equals("repairs") && resumeAfterRepair) { resumeAfterRepair = false; resumeNext = true; }
+        if (root instanceof DepositTask && resumeAfterDeposit) { resumeAfterDeposit = false; resumeNext = true; }
     }
 
     private long lastQuip;
@@ -764,12 +765,14 @@ public class BotBrain {
             autoJobs();
             return;
         }
-        if (resumeNext) { resumeNext = false; String j = resume(boss, null); if (j != null) say("Fixed. Back to: " + j + "."); }
+        if (resumeNext) { resumeNext = false; String j = resume(boss, null); if (j != null) say("Back to: " + j + "."); }
         if (bot.tickCount % 100 == 37 && bot.getOwner() != null) {
             ServerPlayer tipFor = level().getServer().getPlayerList().getPlayer(bot.getOwner());
             if (tipFor != null) Tips.check(this, tipFor);
         }
+        if (hazardTick()) return;                            // in lava or on fire: get out first
         if (bot.tickCount % 5 == 0 && fleeDanger()) return; // a Warden: run first
+        if (bot.tickCount % 40 == 0) fullInventoryCheck();
         if (combatTick()) return; // fighting first, then back to work
         if (bot.tickCount % 10 == 0) pickUpItems(new AABB(bot.blockPosition()).inflate(1.5), null);
         if (bot.tickCount % 20 == 0) updateChunks();
@@ -852,7 +855,9 @@ public class BotBrain {
                 workSpot = null;
                 if (!stack.isEmpty()) {
                     if (bot.blockPosition().distSqr(back) > 16 * 16 && mayTeleport()) teleportNear(back);
-                    say("You're safe. Back to " + stack.peekLast().describe() + ".");
+                    UUID oid0 = bot.getOwner();
+                    ServerPlayer o0 = oid0 == null ? null : level().getServer().getPlayerList().getPlayer(oid0);
+                    if (o0 != null && o0.isAlive()) say("You're safe. Back to " + stack.peekLast().describe() + ".");
                 }
             }
             return false;
@@ -881,7 +886,7 @@ public class BotBrain {
         }
         bot.getNavigation().stop();
         if (punchCooldown-- > 0) return true;
-        punchCooldown = 12;
+        punchCooldown = defending ? 8 : 12; // swings faster when it's protecting you
         ItemStack weapon = ItemStack.EMPTY;
         for (int i = 0; i < inv().getContainerSize(); i++) {
             ItemStack s = inv().getItem(i);
@@ -996,6 +1001,54 @@ public class BotBrain {
     }
 
     private long lastTacticSay;
+    private boolean resumeAfterDeposit;
+
+    /** In lava: fly or scramble straight out to the nearest safe ground. On fire on land: head for water if it's close. */
+    private boolean hazardTick() {
+        if (!bot.isInLava() && !(bot.isOnFire() && !bot.isInWater())) return false;
+        if (!bot.isInLava() && bot.tickCount % 10 != 0) return false;
+        BlockPos safe = null, at = bot.blockPosition();
+        double best = Double.MAX_VALUE;
+        for (BlockPos q : BlockPos.betweenClosed(at.offset(-6, -2, -6), at.offset(6, 4, 6))) {
+            boolean water = bot.isOnFire() && !bot.isInLava() && level().getFluidState(q).is(net.minecraft.tags.FluidTags.WATER);
+            boolean ground = bot.isInLava() && level().getFluidState(q).isEmpty() && level().getBlockState(q).isAir()
+                    && level().getBlockState(q.above()).isAir() && level().getFluidState(q.below()).isEmpty()
+                    && !level().getBlockState(q.below()).getCollisionShape(level(), q.below()).isEmpty();
+            if (!water && !ground) continue;
+            double d = q.distSqr(at);
+            if (d < best) { best = d; safe = q.immutable(); }
+        }
+        if (safe == null) return bot.isInLava() && escapeUp();
+        if (mayFly() && bot.isInLava()) flyTowards(Vec3.atBottomCenterOf(safe).add(0, 0.5, 0), 0.8);
+        else { bot.getNavigation().moveTo(safe.getX() + .5, safe.getY(), safe.getZ() + .5, 1.5); bot.getJumpControl().jump(); }
+        if (level().getGameTime() - lastTacticSay > 200) { lastTacticSay = level().getGameTime(); say(bot.isInLava() ? "Lava! Getting out!" : "I'm on fire, heading for water!"); }
+        return bot.isInLava();
+    }
+
+    private boolean escapeUp() {
+        if (mayFly()) { flyTowards(bot.position().add(0, 4, 0), 0.5); return true; }
+        bot.getJumpControl().jump();
+        return true;
+    }
+
+    /** Nearly full in the middle of a job: put loose things in storage, then carry on (keeps tools, food, torches and what the job needs). */
+    private void fullInventoryCheck() {
+        if (stack.isEmpty() || stack.peekLast() instanceof DepositTask || Cards.freeSlots(this) > 6 || Storage.containers(this).isEmpty()) return;
+        java.util.Set<net.minecraft.world.item.Item> keep = new java.util.HashSet<>(itemsBeingObtained());
+        for (Task t : stack) if (t instanceof BuildTask bt) keep.addAll(bt.neededItems(this));
+        java.util.Map<net.minecraft.world.item.Item, Integer> loose = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < inv().getContainerSize(); i++) {
+            ItemStack s = inv().getItem(i);
+            if (s.isEmpty() || s.isDamageableItem() || s.is(net.minecraft.world.item.Items.TORCH) || s.isEdible() || keep.contains(s.getItem())) continue;
+            loose.merge(s.getItem(), s.getCount(), Integer::sum);
+        }
+        if (loose.isEmpty()) return;
+        say("My inventory's full: dropping things off in storage, then I'll get back to " + stack.peekLast().describe() + ".");
+        UUID b0 = boss;
+        stop();
+        resumeAfterDeposit = true;
+        start(new DepositTask(loose), b0);
+    }
 
     /**
      * Fighting the handbook way: back off from a creeper about to blow, hit ghast fireballs back, never take on a
@@ -1037,9 +1090,21 @@ public class BotBrain {
                 || e instanceof net.minecraft.world.entity.boss.wither.WitherBoss && e.getHealth() > 100;
     }
 
+    /** Its own fighting power on the same scale as Facts.danger (damage x toughness). */
+    private double power() {
+        double dmg = bot.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE);
+        return dmg * (bot.getHealth() / 20.0) + bot.getArmorValue() * 0.2;
+    }
+
+    /** A hostile mob (any mod) so much stronger than it right now that fighting it would just get it knocked out. */
+    private boolean outmatched(net.minecraft.world.entity.LivingEntity e) {
+        return Facts.temper(e) != Facts.Temper.PASSIVE && Facts.danger(e) > power() * 4 && Facts.danger(e) > 40;
+    }
+
     /** A Warden nearby: get away from it (and warn). */
     private boolean fleeDanger() {
-        for (net.minecraft.world.entity.LivingEntity w : level().getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class, bot.getBoundingBox().inflate(14), BotBrain::tooDangerous)) {
+        for (net.minecraft.world.entity.LivingEntity w : level().getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class, bot.getBoundingBox().inflate(14),
+                e -> e.isAlive() && (tooDangerous(e) || outmatched(e) && e instanceof net.minecraft.world.entity.Mob m && m.getTarget() == bot))) {
             Vec3 away = bot.position().subtract(w.position());
             away = away.lengthSqr() < 0.01 ? new Vec3(1, 0, 0) : away.normalize();
             Vec3 to = bot.position().add(away.scale(12));

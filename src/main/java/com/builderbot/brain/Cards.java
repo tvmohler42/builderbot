@@ -51,7 +51,7 @@ public final class Cards {
         return id == null ? null : b.level().getServer().getPlayerList().getPlayer(id);
     }
 
-    static int freeSlots(BotBrain b) {
+    public static int freeSlots(BotBrain b) {
         int n = 0;
         for (int i = 0; i < b.inv().getContainerSize(); i++) if (b.inv().getItem(i).isEmpty()) n++;
         return n;

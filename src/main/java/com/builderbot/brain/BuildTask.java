@@ -107,6 +107,16 @@ public class BuildTask extends Task {
      * Can't get this material here? Use an equivalent it can get (another wood, another color...) for every block of
      * it in the build, instead of leaving holes. Returns true if it swapped.
      */
+    /** Items the rest of this build still needs (so a mid-job storage trip doesn't put them away). */
+    public Set<Item> neededItems(BotBrain b) {
+        Set<Item> out = new HashSet<>();
+        for (int i = idx; i < order.size(); i++) {
+            Placement p = order.get(i);
+            if (!p.state().isAir()) out.add(itemFor(b, p));
+        }
+        return out;
+    }
+
     private boolean trySwap(BotBrain b, Item it) {
         if (!(it instanceof net.minecraft.world.item.BlockItem bi) || !swapTried.add(it)) return false;
         net.minecraft.world.level.block.Block from = bi.getBlock();

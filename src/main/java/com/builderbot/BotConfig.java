@@ -123,7 +123,8 @@ public final class BotConfig {
         SURVIVAL_FLIGHT = b.comment("Let the bot fly in survival mode (if allowFlight is on).").define("allowFlight", true);
         SURVIVAL_GATHER = b.comment("Let it gather, hunt, mine and craft on its own in survival mode (tools, food, iron, beds).").define("allowGathering", true);
         SURVIVAL_BUILD = b.comment("Let it offer shelters, a starter base and torches in survival mode (it always asks first).").define("allowBuilding", true);
-        SURVIVAL_RECOVERY = b.comment("When its owner dies, go to the spot and bring back their dropped items (graves are never opened; it guides you to them).")
+        SURVIVAL_RECOVERY = b.comment("When its owner dies (any mode, not just survival), go to the spot and bring back their dropped items",
+                        "(a grave from a grave mod is never opened: it guards it and shows you the way).")
                 .define("deathRecovery", true);
         SURVIVAL_FOLLOW_DISTANCE = b.comment("How close it stays when following you.").defineInRange("followDistance", 5, 2, 24);
         SURVIVAL_HUNGER = b.comment("Bring food when your hunger bar drops to this (20 = full, 6 = can't sprint).").defineInRange("feedAtHunger", 12, 1, 19);

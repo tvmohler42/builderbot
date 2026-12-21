@@ -77,7 +77,7 @@ public final class Substitutes {
             double bestCost = Planner.INF;
             for (var h : BuiltInRegistries.BLOCK.getTagOrEmpty(tag)) {
                 Block c = h.value();
-                if (c == bl || c.asItem() == net.minecraft.world.item.Items.AIR) continue;
+                if (c == bl || c.asItem() == net.minecraft.world.item.Items.AIR || Facts.valuable(c.asItem())) continue;
                 double cost = Planner.costOf(b, c.asItem());
                 if (cost < bestCost) { bestCost = cost; best = c; }
             }

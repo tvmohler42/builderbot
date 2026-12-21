@@ -275,6 +275,8 @@ public final class BotCommands {
                 .then(Commands.literal("teach").executes(c -> withBot(c, (bot, p) -> teach(bot, p, "")))
                         .then(Commands.argument("what", StringArgumentType.greedyString())
                                 .executes(c -> withBot(c, (bot, p) -> teach(bot, p, StringArgumentType.getString(c, "what"))))))
+                .then(Commands.literal("whatis").then(Commands.argument("what", StringArgumentType.greedyString())
+                        .executes(c -> withBot(c, (bot, p) -> whatIs(bot, p, StringArgumentType.getString(c, "what"))))))
                 .then(Commands.literal("recipe").then(Commands.argument("what", StringArgumentType.greedyString())
                         .executes(c -> withBot(c, (bot, p) -> recipe(bot, p, StringArgumentType.getString(c, "what"))))))
                 .then(Commands.literal("crafting").executes(c -> withBot(c, (bot, p) -> openCrafting(bot, p))))
@@ -1208,6 +1210,28 @@ public final class BotCommands {
         b.say("I don't have a page on that. My chapters: " + String.join(", ", com.builderbot.brain.Knowledge.chapters()) + ".");
     }
 
+    /** "what is a blaze rod", "is netherite valuable", "what's a warden": facts from the game itself. */
+    private static void whatIs(BuilderBotEntity bot, ServerPlayer p, String words) {
+        BotBrain b = bot.botBrain();
+        String w = words.toLowerCase().replaceAll("^(an? |the |some )", "").replaceAll("\\?$", "").trim();
+        // a mob?
+        String single = w.endsWith("s") && w.length() > 3 ? w.substring(0, w.length() - 1) : w;
+        for (net.minecraft.world.entity.EntityType<?> type : net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE) {
+            String path = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(type).getPath().replace('_', ' ');
+            if (!(path.equals(w) || path.equals(single) || type.getDescription().getString().equalsIgnoreCase(w))) continue;
+            var probe = type.create(p.serverLevel());
+            boolean living = probe instanceof net.minecraft.world.entity.LivingEntity;
+            if (probe != null) probe.discard();
+            if (!living) continue; // arrows, boats... are items too
+            b.say(com.builderbot.brain.Facts.describeMob(p.serverLevel(), type));
+            return;
+        }
+        String id = com.builderbot.brain.ItemNames.resolveItem(w);
+        net.minecraft.world.item.Item it = id == null ? null : net.minecraft.core.registries.BuiltInRegistries.ITEM.get(new net.minecraft.resources.ResourceLocation(id));
+        if (it != null && it != net.minecraft.world.item.Items.AIR) { b.say(com.builderbot.brain.Facts.describe(b, it)); return; }
+        teach(bot, p, words); // maybe a topic
+    }
+
     /** "how do I make a piston": the recipe(s), the 3x3 layout, and whether it can make it right now. */
     private static void recipe(BuilderBotEntity bot, ServerPlayer p, String words) {
         BotBrain b = bot.botBrain();
@@ -1509,7 +1533,7 @@ public final class BotCommands {
         brain.say(sb.toString().trim());
     }
 
-    private static final java.util.Set<String> INSTANT = java.util.Set.of("stop", "come", "tp", "status", "home", "show", "upgrades", "help", "guide", "continue", "leaveit", "remote", "progress", "takeme", "pointme", "job", "no", "enter", "exit", "pilot", "auto", "manual", "pick", "teach", "recipe", "crafting", "handbook", "tips", "survival", "next", "follow", "bodyguard", "hold", "unfollow", "confirm", "recall", "stats", "history", "queue", "notes");
+    private static final java.util.Set<String> INSTANT = java.util.Set.of("stop", "come", "tp", "status", "home", "show", "upgrades", "help", "guide", "continue", "leaveit", "remote", "progress", "takeme", "pointme", "job", "no", "enter", "exit", "pilot", "auto", "manual", "pick", "teach", "whatis", "recipe", "crafting", "handbook", "tips", "survival", "next", "follow", "bodyguard", "hold", "unfollow", "confirm", "recall", "stats", "history", "queue", "notes");
 
     /**
      * Something you said (voice, chat or the phone), with the quick parser's guess: "cmd || what you said".

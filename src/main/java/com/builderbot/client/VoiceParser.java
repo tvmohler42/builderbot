@@ -217,6 +217,12 @@ public final class VoiceParser {
             String what = tm.group(1).trim();
             return Result.cmd((low.contains("point me") ? "pointme " : "takeme ") + what);
         }
+        // facts: "what is a blaze rod", "is netherite valuable", "what's a hoglin"
+        Matcher wi = Pattern.compile("\\b(?:what is|what's|whats|what are|tell me what) (?:an? |the )?(.+?)(?: for| used for)?$").matcher(low.trim());
+        if (wi.find() && !wi.group(1).matches("(next|the plan|up|happening|going on|your name|wrong|my stage|our stage)") && !wi.group(1).startsWith("recipe")
+                && !wi.group(1).startsWith("the recipe") && !wi.group(1).startsWith("the best")) return Result.cmd("whatis " + wi.group(1).trim());
+        Matcher iv = Pattern.compile("\\bis (?:an? |the )?(.+?) (?:valuable|worth (?:saving|keeping)|renewable|rare|dangerous|hostile|safe)").matcher(low);
+        if (iv.find()) return Result.cmd("whatis " + iv.group(1).trim());
         // recipes and the handbook
         Matcher rc = Pattern.compile("\\b(?:how do (?:i|you) (?:make|craft)|how (?:to|can i) (?:make|craft)|recipe (?:for|of)|what's the recipe for|whats the recipe for|what is the recipe for) (?:an? |some |the )?(.+)").matcher(low);
         if (rc.find()) return Result.cmd("recipe " + rc.group(1).trim());

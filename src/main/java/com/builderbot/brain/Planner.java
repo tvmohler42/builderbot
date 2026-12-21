@@ -322,6 +322,7 @@ public final class Planner {
             // planks from "any log": use plain logs from trees, not bark blocks or stripped logs (those are made from logs)
             String path = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(it).getPath();
             if (have <= 0 && anyLog && (path.endsWith("_wood") || path.endsWith("_hyphae") || path.startsWith("stripped_"))) cost += 1000;
+            if (cands.length > 1 && Facts.valuable(it)) cost = Math.max(cost, 0) + 5000; // save the good stuff if anything else works
             if (cost < bestCost) { bestCost = cost; best = it; }
         }
         return best;
