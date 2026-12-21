@@ -287,7 +287,7 @@ public class BotGameTests {
         var b = bot(h);
         give(b, Items.BIRCH_PLANKS, 9);
         List<BuildTask.Placement> pl = new java.util.ArrayList<>();
-        for (int x = 0; x < 3; x++) for (int z = 0; z < 3; z++) pl.add(new BuildTask.Placement(h.absolutePos(at(10 + x, 0, 10 + z)), Blocks.OAK_PLANKS.defaultBlockState(), null));
+        for (int x = 0; x < 3; x++) for (int z = 0; z < 3; z++) pl.add(new BuildTask.Placement(h.absolutePos(at(10 + x, 0, 10 + z)), Blocks.DARK_OAK_PLANKS.defaultBlockState(), null));
         b.botBrain().start(new BuildTask("swap test", pl, b.botBrain()), (UUID) null);
         h.succeedWhen(() -> {
             for (BuildTask.Placement x : pl) {
@@ -392,7 +392,8 @@ public class BotGameTests {
         check(h, why.contains("Wool") && why.contains("Planks") && !why.contains("Dye"), "bed explanation should be wool + planks: " + why);
         check(h, !Recipes.explain(b.botBrain(), Items.PISTON).isEmpty(), "no recipe explanation for a piston");
         check(h, !Knowledge.search("how do i survive the night", 1).isEmpty(), "handbook didn't answer the night question");
-        check(h, Planner.costOf(b.botBrain(), Items.DIAMOND_PICKAXE) >= Planner.INF, "it thinks it can make a diamond pickaxe out of nothing");
+        give(b, Items.DIAMOND, 3); give(b, Items.STICK, 2);
+        check(h, Planner.costOf(b.botBrain(), Items.DIAMOND_PICKAXE) < Planner.INF, "with 3 diamonds and sticks it doesn't see how to make a diamond pickaxe");
         h.succeed();
     }
 
