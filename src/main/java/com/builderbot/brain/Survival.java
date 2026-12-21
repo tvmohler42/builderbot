@@ -122,10 +122,10 @@ public final class Survival {
 
         if (s.health() <= 6 && s.foodItems() == 0)
             out.add(new Step("food", 100, "You're badly hurt and have nothing to eat: food first, then get somewhere safe.",
-                    "you're hurt", () -> feed(b, p), false, 2));
+                    "get you food", () -> feed(b, p), false, 2));
         else if (s.hunger() <= BotConfig.SURVIVAL_HUNGER.get() && s.foodItems() < 4)
             out.add(new Step("food", 90, "You're getting hungry (" + s.hunger() + "/20) and have " + s.foodItems() + " food on you.",
-                    "you're getting hungry", () -> feed(b, p), false, 3));
+                    "get you food", () -> feed(b, p), false, 3));
 
         if ((s.dusk() || s.night()) && s.exposed()) {
             if (s.base() && s.homeDist() >= 0 && s.homeDist() < 250)
@@ -267,7 +267,7 @@ public final class Survival {
 
     private static void run(BotBrain b, ServerPlayer p, Step x) {
         Task t = x.job().get();
-        if (t == null) { b.say("I couldn't find a way to " + x.say() + " right now."); return; }
+        if (t == null) { b.say("I couldn't find a way to do that right now."); return; }
         b.start(t, p.getUUID());
         b.say("OK, I'll " + x.say() + ".");
     }
@@ -298,6 +298,7 @@ public final class Survival {
         }
         if (b.scan().farSources(Items.SWEET_BERRIES, b.bot.blockPosition(), 4).size() > 0)
             return new FetchTask(Items.SWEET_BERRIES, 12, false, p.getUUID()).noAi();
+        if (b.mayTeleport()) return new FetchTask(Items.COOKED_BEEF, 6, false, p.getUUID()).noAi(); // no animals here: a trip to where they are
         b.say("I can't find food around here: no spare animals (I leave at least two of each) and nothing in storage.");
         return null;
     }

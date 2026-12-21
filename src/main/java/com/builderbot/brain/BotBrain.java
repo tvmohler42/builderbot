@@ -229,6 +229,12 @@ public class BotBrain {
 
     /** Teleporting is allowed by the server config, and not switched off by survival mode. */
     /** Coming to the rescue when you're in danger: teleporting is allowed even in survival mode (rescueTeleport). */
+    /** Already away on a resource trip (so don't start another one from inside it). */
+    public boolean onTrip() {
+        for (Task t : stack) if (t instanceof FarTripTask) return true;
+        return false;
+    }
+
     public boolean mayRescueTeleport() {
         return BotConfig.ALLOW_TELEPORT.get() && (!bot.survival().on || BotConfig.SURVIVAL_TELEPORT.get() || BotConfig.SURVIVAL_RESCUE_TELEPORT.get());
     }
@@ -1376,7 +1382,8 @@ public class BotBrain {
     // ------------------------------------------------------------------ world knowledge
 
     public WorldScan scan() {
-        if (scan == null) scan = new WorldScan(level(), bot.blockPosition(), excludeMin, excludeMax, Storage.allowed(bot));
+        if (scan == null) scan = new WorldScan(level(), bot.blockPosition(), excludeMin, excludeMax, Storage.allowed(bot),
+                (p, st) -> safeToDig(p, st) && com.builderbot.Protection.botMayEdit(level(), p, bot)); // only count what it may really take
         return scan;
     }
 

@@ -54,8 +54,17 @@ public class WorldScan {
     private final List<BlockPos> containers = new ArrayList<>();
     private final Map<String, List<BlockPos>> machines = new HashMap<>();
 
+    /** Places the bot may actually dig (not near your base's builds, not in protected areas). Null = anywhere. */
+    @Nullable private final java.util.function.BiPredicate<BlockPos, BlockState> mayDig;
+
     public WorldScan(ServerLevel level, BlockPos center, @Nullable BlockPos exMin, @Nullable BlockPos exMax, Set<BlockPos> allowed) {
+        this(level, center, exMin, exMax, allowed, null);
+    }
+
+    public WorldScan(ServerLevel level, BlockPos center, @Nullable BlockPos exMin, @Nullable BlockPos exMax, Set<BlockPos> allowed,
+                     @Nullable java.util.function.BiPredicate<BlockPos, BlockState> mayDig) {
         this.level = level;
+        this.mayDig = mayDig;
         int r = BotConfig.SCAN_RADIUS.get();
         int h = BotConfig.SCAN_HEIGHT.get();
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
@@ -79,7 +88,7 @@ public class WorldScan {
                             && m.getX() >= exMin.getX() && m.getX() <= exMax.getX()
                             && m.getY() >= exMin.getY() && m.getY() <= exMax.getY()
                             && m.getZ() >= exMin.getZ() && m.getZ() <= exMax.getZ();
-                    if (!inBuild && isNatural(st) && exposed(m) && (!st.is(BlockTags.LOGS) || partOfTree(m))) {
+                    if (!inBuild && isNatural(st) && exposed(m) && (!st.is(BlockTags.LOGS) || partOfTree(m)) && (mayDig == null || mayDig.test(m, st))) {
                         for (Item it : drops(level, st, m)) {
                             sources.computeIfAbsent(it, k -> new ArrayList<>()).add(m.immutable());
                         }
@@ -249,6 +258,7 @@ public class WorldScan {
                             if (!want.contains(st.getBlock())) continue;
                             BlockPos p = new BlockPos((cx << 4) + x, baseY + y, (cz << 4) + z);
                             if (st.is(BlockTags.LOGS) && !partOfTree(p)) continue;
+                            if (mayDig != null && !mayDig.test(p, st)) continue; // your builds and protected areas don't count
                             if (exposed(p)) out.add(p);
                         }
                     }
@@ -282,6 +292,7 @@ public class WorldScan {
                             BlockState st = sec.getBlockState(x, y, z);
                             if (!st.is(BlockTags.LOGS) || madeWood(st)) continue;
                             BlockPos p = new BlockPos((cx << 4) + x, baseY + y, (cz << 4) + z);
+                            if (mayDig != null && !mayDig.test(p, st)) continue;
                             if (partOfTree(p)) return anyTree = true;
                         }
                     }

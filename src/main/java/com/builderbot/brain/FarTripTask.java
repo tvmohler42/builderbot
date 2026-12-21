@@ -14,6 +14,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.function.Predicate;
@@ -25,7 +26,11 @@ import java.util.function.Predicate;
 public class FarTripTask extends Task {
     private final Item item;
     private final int count;
-    private int phase, ticks;
+    private int phase, ticks, goal;
+    private BlockPos spot;
+    private int breakLeft = -1;
+    private final java.util.Set<BlockPos> skip = new java.util.HashSet<>();
+    private Task hunting;
     private BlockPos origin, target;
     private net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> originDim;
 
@@ -89,19 +94,53 @@ public class FarTripTask extends Task {
                 ticks = 0;
                 phase = 2;
             }
-            case 2 -> { // chunks around settle for a moment, then gather here
+            case 2 -> { // chunks around settle for a moment, then gather right here
                 if (++ticks < 40) return Status.RUNNING;
                 b.rescan();
                 Planner.invalidate();
-                int want = b.count(item) + count;
-                ObtainTask t = new ObtainTask(item, want).noAi();
-                if (!b.push(t)) { phase = 4; return Status.RUNNING; }
+                goal = b.count(item) + count;
+                ticks = 0;
                 phase = 3;
             }
-            case 3 -> {
-                Boolean ok = takeChildResult();
-                if (ok == null) return Status.RUNNING;
-                phase = 4;
+            case 3 -> { // chop / dig / hunt it directly (no planning: we came here because it's here)
+                if (b.count(item) >= goal || ++ticks > 20 * 180) { phase = 4; return Status.RUNNING; }
+                if (hunting != null) {
+                    Boolean ok = takeChildResult();
+                    if (ok == null) return Status.RUNNING;
+                    hunting = null;
+                    phase = 4;
+                    return Status.RUNNING;
+                }
+                if (HuntTask.preyFor(item) != null) {
+                    hunting = new HuntTask(item, goal, HuntTask.preyFor(item));
+                    if (!b.push(hunting)) { hunting = null; phase = 4; }
+                    return Status.RUNNING;
+                }
+                if (spot == null || l.getBlockState(spot).isAir()) {
+                    spot = null;
+                    double best = Double.MAX_VALUE;
+                    for (BlockPos q : b.scan().farSources(item, b.bot.blockPosition(), 2)) {
+                        if (skip.contains(q) || l.getBlockState(q).isAir()) continue;
+                        double d = q.distSqr(b.bot.blockPosition());
+                        if (d < best) { best = d; spot = q; }
+                    }
+                    if (spot == null) { phase = 4; return Status.RUNNING; }
+                }
+                int a = b.approach(spot, 4.5);
+                if (a == BotBrain.MOVING) return Status.RUNNING;
+                if (a == BotBrain.FAILED) { skip.add(spot); spot = null; return Status.RUNNING; }
+                BlockState st = l.getBlockState(spot);
+                ItemStack tool = b.bestTool(st);
+                if (breakLeft < 0) breakLeft = b.mineTicks(st, spot, tool);
+                b.bot.getLookControl().setLookAt(spot.getX() + .5, spot.getY() + .5, spot.getZ() + .5);
+                if (--breakLeft > 0) {
+                    if (breakLeft % 4 == 0) { b.bot.swing(net.minecraft.world.InteractionHand.MAIN_HAND); l.destroyBlockProgress(b.bot.getId(), spot, 5); }
+                    return Status.RUNNING;
+                }
+                b.breakBlock(spot, tool);
+                breakLeft = -1;
+                skip.add(spot);
+                spot = null;
             }
             default -> { // home again
                 if (b.bot.level().dimension() == originDim) {
