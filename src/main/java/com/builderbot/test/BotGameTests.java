@@ -395,6 +395,9 @@ public class BotGameTests {
         check(h, !Facts.valuable(Items.COBBLESTONE) && Facts.renewable(Items.OAK_LOG), "cobblestone isn't valuable; logs are renewable");
         check(h, Facts.tier(Items.IRON_PICKAXE) == 2 && Facts.tier(Items.STONE_PICKAXE) == 1, "tool tiers wrong");
         String why = Planner.whyNot(b.botBrain(), Items.WHITE_BED);
+        if (why.isEmpty()) why = Recipes.explain(b.botBrain(), Items.WHITE_BED).get(0); // leftovers nearby: it can already make one
+        String how = Recipes.explain(b.botBrain(), Items.WHITE_BED).get(0);
+        check(h, how.contains("Wool") && how.contains("Planks") && !how.contains("Dye"), "\"how to make a bed\" should start with wool + planks: " + how);
         check(h, why.contains("Wool") && why.contains("Planks") && !why.contains("Dye"), "bed explanation should be wool + planks: " + why);
         check(h, !Recipes.explain(b.botBrain(), Items.PISTON).isEmpty(), "no recipe explanation for a piston");
         check(h, !Knowledge.search("how do i survive the night", 1).isEmpty(), "handbook didn't answer the night question");

@@ -22,6 +22,9 @@ public final class Recipes {
             out.add("Say \"get " + name.toLowerCase() + "\" and I'll go get some.");
             return out;
         }
+        // the normal recipe first: "dye a bed white" / "recolor wool" come after the real way to make one
+        opts = new ArrayList<>(opts);
+        opts.sort(java.util.Comparator.comparingInt(o -> recolor(o, item) ? 1 : 0));
         int shown = 0;
         for (Planner.Option o : opts) {
             if (shown++ >= 2) break;
@@ -42,6 +45,18 @@ public final class Recipes {
         if (Planner.costOf(b, item) >= Planner.INF) out.add("I can't make it here yet: " + Planner.whyNot(b, item) + ".");
         else out.add("I can make it: say \"craft " + name.toLowerCase() + "\" (or \"get " + name.toLowerCase() + "\" and I'll gather everything).");
         return out;
+    }
+
+    /** Recipes that just recolor/convert another of the same kind of thing (bed + dye -> bed). */
+    static boolean recolor(Planner.Option o, Item out) {
+        String op = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(out).getPath();
+        String suffix = op.contains("_") ? op.substring(op.lastIndexOf('_')) : op;
+        for (Ingredient g : o.inputs()) for (ItemStack c : g.getItems()) {
+            String ip = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(c.getItem()).getPath();
+            if (ip.endsWith(suffix) && !ip.equals(op)) return true;
+            if (c.getItem().toString().endsWith("_dye") && o.inputs().size() <= 2) return true;
+        }
+        return false;
     }
 
     /** The 3x3 layout with a letter per ingredient. */
