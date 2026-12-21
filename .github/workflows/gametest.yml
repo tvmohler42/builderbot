@@ -1,0 +1,37 @@
+name: In-game tests
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  gametest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Run the bot on a real Minecraft server
+        run: |
+          chmod +x ./gradlew
+          set -o pipefail
+          timeout 30m ./gradlew runGameTestServer --no-daemon 2>&1 | tee gametest.log || true
+      - name: Results
+        if: always()
+        run: |
+          grep -E "GameTest|gametest|passed|failed|required tests|optional tests|builderbot:|Exception|Caused by|ERROR" gametest.log | grep -v "DEBUG" | tail -120 > results.txt || true
+          echo '## In-game test results' >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          cat results.txt >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          cat results.txt
+          grep -q "All .* required tests passed" gametest.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gametest-log
+          path: gametest.log

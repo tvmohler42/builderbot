@@ -32,6 +32,10 @@ minecraft {
         }
         client {}
         server { args '--nogui' }
+        // real in-game tests: ./gradlew runGameTestServer (starts a server, runs every @GameTest, exits)
+        gameTestServer {
+            property 'forge.enabledGameTestNamespaces', 'builderbot'
+        }
     }
 }
 
