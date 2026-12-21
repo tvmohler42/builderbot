@@ -469,7 +469,7 @@ public class BotGameTests {
         helper.botBrain().start(new com.builderbot.brain.HelpTask(lead), (UUID) null);
         h.succeedWhen(() -> {
             int left = missing(h, pl);
-            check(h, left == 0, left + " blocks left; lead: " + doing(lead) + " | helper: " + doing(helper));
+            check(h, left == 0, left + " blocks left; lead stats " + lead.getStats() + " helper stats " + helper.getStats() + "; lead: " + doing(lead) + " | helper: " + doing(helper));
             int used = (128 - lead.botBrain().count(Items.COBBLESTONE)) + (128 - helper.botBrain().count(Items.COBBLESTONE));
             check(h, used <= 128 + 4, "the crew used " + used + " cobblestone for 128 blocks; placed: lead " + lead.getStats().get("blocks_placed")
                     + ", helper " + helper.getStats().get("blocks_placed") + "; lead has " + held(lead) + " helper has " + held(helper) + "; lead stats " + lead.getStats() + " helper stats " + helper.getStats() + " lead history " + lead.getHistory()
