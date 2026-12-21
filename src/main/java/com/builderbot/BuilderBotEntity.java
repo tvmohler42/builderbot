@@ -578,14 +578,14 @@ public class BuilderBotEntity extends PathfinderMob {
         tag.put("Stats", st);
         tag.putString("BiggestBuild", biggestBuild);
         tag.putString("Personality", personality);
-        ListTag rl = new ListTag();
-        repairs.forEach((p, s) -> {
+        ListTag repairList = new ListTag();
+        repairs.forEach((rp, rs) -> {
             CompoundTag r = new CompoundTag();
-            r.put("Pos", NbtUtils.writeBlockPos(p));
-            r.put("State", NbtUtils.writeBlockState(s));
-            rl.add(r);
+            r.put("Pos", NbtUtils.writeBlockPos(rp));
+            r.put("State", NbtUtils.writeBlockState(rs));
+            repairList.add(r);
         });
-        tag.put("Repairs", rl);
+        tag.put("Repairs", repairList);
         tag.putInt("StrengthLevel", strengthLevel);
         CompoundTag sm = new CompoundTag();
         schematicMachines.forEach(sm::putString);
