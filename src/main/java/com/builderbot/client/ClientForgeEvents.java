@@ -22,6 +22,12 @@ public final class ClientForgeEvents {
             "collect", "sort", "build", "copy", "rebuild", "improve", "undo", "ranch", "cropfarm", "tend", "autofarm", "fields", "food", "autofood", "suit", "armory", "gear", "chest", "area", "give", "feed", "equip", "trust", "untrust", "trusted", "move", "fill", "help", "guide", "protect", "unprotect", "protections", "guard", "ask", "autopilot", "get", "mine", "craft", "gather", "come", "tp", "mods", "supply", "show", "where", "upgrade", "upgrades", "hear", "mode", "store", "inventory", "continue", "jobs", "assist", "keep", "routine", "remember", "notes", "reserve", "then", "queue", "history", "stats", "recall", "personality", "faster", "slower", "advise", "preview", "confirm", "skin", "scout", "places", "raid", "trade", "crew", "sell", "shop", "buy", "download", "search", "selftest", "cards", "leaveit", "remote", "progress", "stop", "status", "sethome", "home", "check", "name");
 
     /** Holding the remote: sneak + scroll changes the height of the area you just made (Ctrl too = move its floor). */
+    /** A player inside a bot is hidden: everyone sees the bot (the suit) instead. */
+    @SubscribeEvent
+    public static void hidePilot(net.minecraftforge.client.event.RenderPlayerEvent.Pre event) {
+        if (event.getEntity().getVehicle() instanceof com.builderbot.BuilderBotEntity) event.setCanceled(true);
+    }
+
     @SubscribeEvent
     public static void onScroll(net.minecraftforge.client.event.InputEvent.MouseScrollingEvent event) {
         Minecraft mc = Minecraft.getInstance();

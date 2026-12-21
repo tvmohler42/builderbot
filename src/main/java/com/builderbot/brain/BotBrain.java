@@ -741,6 +741,18 @@ public class BotBrain {
     }
 
     public void tick() {
+        if (bot.isPiloted()) { // you're driving: no jobs, no wandering (it still keeps its chunks loaded)
+            bot.getNavigation().stop();
+            // mirror the jetpack state on the server (so servers don't think the suit is "floating" and kick you)
+            net.minecraft.world.entity.player.Player pl = bot.pilot();
+            if (pl != null) {
+                boolean up = BotConfig.ALLOW_FLIGHT.get() && pl.zza > 0 && (pl.getXRot() < -25F || bot.isNoGravity() && !bot.onGround());
+                if (up != bot.isNoGravity()) bot.setNoGravity(up);
+                bot.fallDistance = 0;
+            }
+            if (bot.tickCount % 20 == 0) updateChunks();
+            return;
+        }
         if (bot.tickCount % 10 == 0) { updateBar(); showPreview(); }
         if (pendingJobs != null) restoreJobs();
         Cards.tick(this, stack.isEmpty());

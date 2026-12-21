@@ -181,6 +181,11 @@ public final class VoiceParser {
         if (bare.matches("(yes|yeah|yep|sure|ok|okay|do it|go ahead|start|start it|yes do it|yes please|go for it)")) return Result.cmd("confirm");
         if (bare.matches("(no|nope|no thanks|cancel|cancel that|never mind|nevermind|don't|dont|not now)")) return Result.cmd("no");
         // survival companion mode
+        // mech suit
+        if (has(low, "let me in", "get in", "let me inside", "i want to get in", "mech mode", "suit mode", "pilot mode", "i'll get in", "ill get in", "open up")) return Result.cmd("enter");
+        if (has(low, "let me out", "get out", "i want out", "exit the bot")) return Result.cmd("exit");
+        if (!has(low, "off", "stop", "disable") && has(low, "you drive", "take the wheel", "drive yourself", "autopilot", "auto pilot")) return Result.cmd("pilot auto");
+        if (has(low, "let me drive", "i'll drive", "ill drive", "manual control", "i drive", "give me control")) return Result.cmd("pilot me");
         if (has(low, "stop survival", "survival mode off", "survival off", "end survival", "turn off survival")) return Result.cmd("survival off");
         if (has(low, "help me survive", "survival mode", "start survival", "survival on", "keep me alive", "be my survival", "survival companion")) return Result.cmd("survival on");
         if (has(low, "what should i do next", "what do i do next", "what next", "what now", "what should i do", "next step", "what's next", "whats next")) return Result.cmd("next");

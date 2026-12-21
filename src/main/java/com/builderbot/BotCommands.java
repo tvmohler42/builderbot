@@ -272,6 +272,14 @@ public final class BotCommands {
                 .then(Commands.literal("no").executes(c -> withBot(c, (bot, p) -> {
                     if (!bot.botBrain().declineProposal()) { bot.botBrain().cancelPreview(); bot.botBrain().say("OK."); }
                 })))
+                .then(Commands.literal("enter").executes(c -> withBot(c, (bot, p) -> enter(bot, p))))
+                .then(Commands.literal("exit").executes(c -> withBot(c, (bot, p) -> {
+                    if (p.getVehicle() == bot) { p.stopRiding(); bot.botBrain().say("Out you go."); }
+                    else bot.botBrain().say("You're not inside me.");
+                })))
+                .then(Commands.literal("pilot")
+                        .then(Commands.literal("me").executes(c -> withBot(c, (bot, p) -> pilot(bot, p, true))))
+                        .then(Commands.literal("auto").executes(c -> withBot(c, (bot, p) -> pilot(bot, p, false)))))
                 .then(Commands.literal("survival")
                         .executes(c -> withBot(c, (bot, p) -> survivalStatus(bot, p)))
                         .then(Commands.literal("on").executes(c -> withBot(c, (bot, p) -> survivalOn(bot, p, true))))
@@ -1138,6 +1146,40 @@ public final class BotCommands {
 
     /** Fuel the blaze burners (lava buckets first) and top up the machine's materials. No name = every machine I know, or the machines around me. */
     /** Everywhere the bot knows this item is: its inventory, your chests (anywhere loaded), and the ground. */
+    // ------------------------------------------------------------------ mech suit
+
+    private static void enter(BuilderBotEntity bot, ServerPlayer p) {
+        BotBrain b = bot.botBrain();
+        if (!bot.isOwner(p)) { b.say("Only my owner can get inside me."); return; }
+        if (p.getVehicle() == bot) { b.say("You're already inside! Sneak to get out."); return; }
+        if (p.level() != bot.level() || p.distanceToSqr(bot) > 8 * 8) {
+            if (b.mayFly() && p.level() == bot.level()) { b.start(new com.builderbot.brain.GoToTask(p.blockPosition()), p); b.say("Coming over so you can get in. Say \"let me in\" when I'm next to you."); }
+            else b.say("Come stand next to me first.");
+            return;
+        }
+        b.stop();
+        if (!p.startRiding(bot, true)) { b.say("You can't get in right now."); return; }
+        bot.setPiloted(true);
+        b.setBoss(p.getUUID());
+        b.say("You're in! WASD to walk, look up and hold forward to fly, sneak to get out. I take the hits for you. "
+                + "Say \"autopilot\" (or /bot pilot auto) and I'll drive and do my jobs while you ride along.");
+    }
+
+    private static void pilot(BuilderBotEntity bot, ServerPlayer p, boolean you) {
+        BotBrain b = bot.botBrain();
+        if (p.getVehicle() != bot) {
+            if (!you) { p.getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "bot autopilot on"); return; } // the usual autopilot
+            b.say("Get inside first: say \"let me in\".");
+            return;
+        }
+        bot.setPiloted(you);
+        if (you) { b.stop(); b.say("You're driving."); }
+        else {
+            b.say("Autopilot on: I'll drive and keep working" + (bot.survival().on ? " on the survival plan" : "")
+                    + ". You can look around from in here. Say \"let me drive\" to take over, or sneak to get out.");
+        }
+    }
+
     // ------------------------------------------------------------------ survival companion mode
 
     private static void survivalOn(BuilderBotEntity bot, ServerPlayer p, boolean on) {
@@ -1365,7 +1407,7 @@ public final class BotCommands {
         brain.say(sb.toString().trim());
     }
 
-    private static final java.util.Set<String> INSTANT = java.util.Set.of("stop", "come", "tp", "status", "home", "show", "upgrades", "help", "guide", "continue", "leaveit", "remote", "progress", "takeme", "pointme", "job", "no", "survival", "next", "follow", "bodyguard", "hold", "unfollow", "confirm", "recall", "stats", "history", "queue", "notes");
+    private static final java.util.Set<String> INSTANT = java.util.Set.of("stop", "come", "tp", "status", "home", "show", "upgrades", "help", "guide", "continue", "leaveit", "remote", "progress", "takeme", "pointme", "job", "no", "enter", "exit", "pilot", "survival", "next", "follow", "bodyguard", "hold", "unfollow", "confirm", "recall", "stats", "history", "queue", "notes");
 
     /**
      * Something you said (voice, chat or the phone), with the quick parser's guess: "cmd || what you said".

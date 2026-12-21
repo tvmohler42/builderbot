@@ -48,6 +48,9 @@ public final class ClientSetup {
         @Override
         public void render(BuilderBotEntity entity, float yaw, float partial, com.mojang.blaze3d.vertex.PoseStack pose,
                            net.minecraft.client.renderer.MultiBufferSource buffers, int light) {
+            // you're inside it in first person: don't draw the suit around your camera
+            var mc = net.minecraft.client.Minecraft.getInstance();
+            if (mc.player != null && mc.player.getVehicle() == entity && mc.options.getCameraType().isFirstPerson()) return;
             boolean custom = entity.getSkin() != null && entity.getSkin().contains(":");
             var head = getModel().head;
             if (head.hasChild("antenna")) { head.getChild("antenna").visible = !custom; head.getChild("antenna_tip").visible = !custom; }

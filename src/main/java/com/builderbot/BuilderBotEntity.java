@@ -33,6 +33,7 @@ import net.minecraft.world.entity.ai.goal.FloatGoal;
 import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
 import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -177,6 +178,84 @@ public class BuilderBotEntity extends PathfinderMob {
     // ---- looks: which robot skin it wears (synced to players so they see it)
     private static final net.minecraft.network.syncher.EntityDataAccessor<String> SKIN =
             net.minecraft.network.syncher.SynchedEntityData.defineId(BuilderBotEntity.class, net.minecraft.network.syncher.EntityDataSerializers.STRING);
+    /** Someone is inside driving it (mech suit). False with someone inside = autopilot: it drives, they ride along. */
+    private static final net.minecraft.network.syncher.EntityDataAccessor<Boolean> PILOTED =
+            net.minecraft.network.syncher.SynchedEntityData.defineId(BuilderBotEntity.class, net.minecraft.network.syncher.EntityDataSerializers.BOOLEAN);
+
+    public boolean isPiloted() { return this.entityData.get(PILOTED) && getFirstPassenger() instanceof Player; }
+    public void setPiloted(boolean on) { this.entityData.set(PILOTED, on); }
+
+    /** The player inside, if any. */
+    @Nullable
+    public Player pilot() { return getFirstPassenger() instanceof Player p ? p : null; }
+
+    // ---- mech suit: you sit inside its body, your eyes at its eyes
+    @Override
+    public double getPassengersRidingOffset() { return 0.35D; } // cancels the player's own -0.35: same height as the bot
+
+    @Override
+    protected boolean canAddPassenger(net.minecraft.world.entity.Entity e) { return getPassengers().isEmpty() && e instanceof Player; }
+
+    @Override
+    @Nullable
+    public LivingEntity getControllingPassenger() {
+        return this.entityData.get(PILOTED) && getFirstPassenger() instanceof Player p ? p : null;
+    }
+
+    @Override
+    protected void tickRidden(Player p, net.minecraft.world.phys.Vec3 input) {
+        super.tickRidden(p, input);
+        setYRot(p.getYRot());
+        yRotO = getYRot();
+        setXRot(p.getXRot() * 0.5F);
+        yBodyRot = yHeadRot = getYRot();
+        // jetpack: look up and walk forward to take off; look down to come back down
+        boolean forward = p.zza > 0;
+        if (com.builderbot.BotConfig.ALLOW_FLIGHT.get() && forward && (p.getXRot() < -25F || isNoGravity() && !onGround())) {
+            setNoGravity(true);
+            fallDistance = 0;
+            net.minecraft.world.phys.Vec3 look = p.getLookAngle();
+            double sp = com.builderbot.BotConfig.FLIGHT_SPEED.get();
+            setDeltaMovement(look.scale(sp));
+            if (onGround() && p.getXRot() > 10F) setNoGravity(false); // landed
+            if (level().isClientSide && tickCount % 2 == 0)
+                level().addParticle(net.minecraft.core.particles.ParticleTypes.FLAME, getX(), getY(), getZ(), 0, -0.05, 0);
+        } else if (isNoGravity()) {
+            setNoGravity(false); // let go of forward: drop gently
+            fallDistance = 0;
+        }
+    }
+
+    @Override
+    protected net.minecraft.world.phys.Vec3 getRiddenInput(Player p, net.minecraft.world.phys.Vec3 input) {
+        float strafe = p.xxa * 0.6F, fwd = p.zza;
+        if (fwd < 0) fwd *= 0.5F;
+        return new net.minecraft.world.phys.Vec3(strafe, 0, fwd);
+    }
+
+    @Override
+    protected float getRiddenSpeed(Player p) {
+        return (float) getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED);
+    }
+
+    @Override
+    protected void removePassenger(net.minecraft.world.entity.Entity e) {
+        super.removePassenger(e);
+        setPiloted(false);
+        setNoGravity(false);
+        fallDistance = 0;
+    }
+
+    @Override
+    public net.minecraft.world.phys.Vec3 getDismountLocationForPassenger(LivingEntity passenger) {
+        net.minecraft.core.Direction side = getDirection().getClockWise();
+        for (net.minecraft.core.Direction d : new net.minecraft.core.Direction[]{side, side.getOpposite(), getDirection().getOpposite(), getDirection()}) {
+            net.minecraft.world.phys.Vec3 v = net.minecraft.world.entity.vehicle.DismountHelper.findSafeDismountLocation(passenger.getType(), level(), blockPosition().relative(d), true);
+            if (v != null) return v;
+        }
+        return super.getDismountLocationForPassenger(passenger);
+    }
+
     /** Skins and the armor level that unlocks each. */
     public static final String[] SKINS = {"classic", "copper", "iron", "gold", "diamond", "netherite"};
     public static final int[] SKIN_LEVEL = {0, 0, 1, 2, 3, 5};
@@ -185,6 +264,7 @@ public class BuilderBotEntity extends PathfinderMob {
     protected void defineSynchedData() {
         super.defineSynchedData();
         this.entityData.define(SKIN, "classic");
+        this.entityData.define(PILOTED, false);
     }
 
     public String getSkin() { return this.entityData.get(SKIN); }

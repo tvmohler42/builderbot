@@ -41,6 +41,19 @@ public class SurvivalEvents {
         });
     }
 
+    /** Inside the bot you're protected like a suit of armor: the bot takes the hits (and you don't drown, burn or suffocate). */
+    @SubscribeEvent
+    public static void onPilotHurt(net.minecraftforge.event.entity.living.LivingAttackEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer p) || !(p.getVehicle() instanceof BuilderBotEntity bot)) return;
+        var src = event.getSource();
+        if (src.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)) return; // /kill, the void
+        event.setCanceled(true);
+        if (src.is(net.minecraft.world.damagesource.DamageTypes.IN_WALL) || src.is(net.minecraft.world.damagesource.DamageTypes.DROWN)
+                || src.is(net.minecraft.world.damagesource.DamageTypes.FALL) || src.is(net.minecraft.world.damagesource.DamageTypes.STARVE)) return;
+        if (src.getEntity() == bot) return;
+        bot.hurt(src, event.getAmount());
+    }
+
     @SubscribeEvent
     public static void onRespawn(PlayerEvent.PlayerRespawnEvent event) {
         if (event.isEndConquered() || !BotConfig.SURVIVAL_RECOVERY.get()) return;
