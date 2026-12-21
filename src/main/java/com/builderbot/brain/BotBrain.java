@@ -62,6 +62,153 @@ public class BotBrain {
 
     private BlockPos apTarget;
     private int apTicks, apStill;
+    private boolean apFly;
+
+    // ------------------------------------------------------------------ flying (the jetpack)
+
+    private boolean flying;
+    private int lastFlyTick, flyBlockedTicks;
+    public static final int FLY_FLYING = 0, FLY_ARRIVED = 1, FLY_BLOCKED = 2;
+
+    public boolean mayFly() {
+        return BotConfig.ALLOW_FLIGHT.get() && (!bot.survival().on || BotConfig.SURVIVAL_FLIGHT.get());
+    }
+
+    public boolean isFlying() { return flying; }
+
+    /**
+     * One tick of flying towards {@code dest}: climbs over terrain, cruises above it, then comes down at the spot.
+     * Returns FLY_ARRIVED within {@code reach}, FLY_BLOCKED if it can't get down there (a cave, a roof), else FLY_FLYING.
+     */
+    public int flyTowards(Vec3 dest, double reach) {
+        Vec3 pos = bot.position();
+        double dist = pos.distanceTo(dest);
+        if (dist <= reach) { land(); return FLY_ARRIVED; }
+        flying = true;
+        lastFlyTick = bot.tickCount;
+        bot.setNoGravity(true);
+        bot.fallDistance = 0;
+        bot.getNavigation().stop();
+        double hd = Math.sqrt((dest.x - pos.x) * (dest.x - pos.x) + (dest.z - pos.z) * (dest.z - pos.z));
+        // cruise a few blocks over whatever is below and ahead, then drop down once close
+        Vec3 flat = hd < 0.01 ? Vec3.ZERO : new Vec3((dest.x - pos.x) / hd, 0, (dest.z - pos.z) / hd);
+        int under = level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, net.minecraft.util.Mth.floor(pos.x), net.minecraft.util.Mth.floor(pos.z));
+        Vec3 ahead = pos.add(flat.scale(Math.min(6, hd)));
+        int underAhead = level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, net.minecraft.util.Mth.floor(ahead.x), net.minecraft.util.Mth.floor(ahead.z));
+        double cruise = Math.max(under, underAhead) + 3;
+        double wantY = hd > 6 ? Math.max(cruise, Math.min(dest.y + 2, cruise + 20)) : dest.y + 0.2;
+        Vec3 aim = new Vec3(dest.x, wantY, dest.z);
+        Vec3 dir = aim.subtract(pos);
+        dir = dir.lengthSqr() < 1e-4 ? Vec3.ZERO : dir.normalize();
+        // something solid right in front: go up over it
+        BlockPos front = BlockPos.containing(pos.add(flat.scale(1.2)));
+        boolean wall = !level().getBlockState(front).getCollisionShape(level(), front).isEmpty()
+                || !level().getBlockState(front.above()).getCollisionShape(level(), front.above()).isEmpty();
+        if (wall) dir = new Vec3(flat.x * 0.2, 1, flat.z * 0.2).normalize();
+        // trying to come down but there's solid ground in the way (target under a roof or in a cave)
+        if (hd <= 6 && dir.y < -0.3) {
+            BlockPos below = BlockPos.containing(pos.x, pos.y - 0.6, pos.z);
+            if (!level().getBlockState(below).getCollisionShape(level(), below).isEmpty()) {
+                if (++flyBlockedTicks > 20) { flyBlockedTicks = 0; land(); return FLY_BLOCKED; }
+            } else flyBlockedTicks = 0;
+        }
+        double speed = Math.min(BotConfig.FLIGHT_SPEED.get(), Math.max(0.15, dist / 6));
+        bot.setDeltaMovement(dir.scale(speed));
+        bot.hasImpulse = true;
+        if (flat.lengthSqr() > 0) {
+            float yaw = (float) (Math.atan2(flat.z, flat.x) * 180 / Math.PI) - 90F;
+            bot.setYRot(yaw);
+            bot.yBodyRot = yaw;
+            bot.yHeadRot = yaw;
+        }
+        if (bot.tickCount % 2 == 0) { // jetpack flames
+            level().sendParticles(net.minecraft.core.particles.ParticleTypes.FLAME, pos.x, pos.y - 0.1, pos.z, 2, 0.12, 0.02, 0.12, 0.01);
+            level().sendParticles(net.minecraft.core.particles.ParticleTypes.SMOKE, pos.x, pos.y - 0.3, pos.z, 1, 0.1, 0.05, 0.1, 0.01);
+        }
+        if (bot.tickCount % 30 == 0)
+            level().playSound(null, bot.blockPosition(), net.minecraft.sounds.SoundEvents.FIRECHARGE_USE, net.minecraft.sounds.SoundSource.NEUTRAL, 0.15F, 1.6F);
+        return FLY_FLYING;
+    }
+
+    /**
+     * Swimming properly: mobs crawl through water, so while it's following a path in water it gets a push along the
+     * path (about a fast swim), climbs out at the shore, and keeps its head up.
+     */
+    private void swimTick() {
+        if (flying || !bot.isInWater()) return;
+        net.minecraft.world.level.pathfinder.Path path = bot.getNavigation().getPath();
+        Vec3 v = bot.getDeltaMovement();
+        if (path != null && !path.isDone()) {
+            Vec3 next = path.getNextEntityPos(bot);
+            Vec3 flat = new Vec3(next.x - bot.getX(), 0, next.z - bot.getZ());
+            if (flat.lengthSqr() > 0.01) {
+                flat = flat.normalize();
+                double hx = v.x + flat.x * 0.045, hz = v.z + flat.z * 0.045, h = Math.sqrt(hx * hx + hz * hz);
+                if (h > 0.22) { hx = hx / h * 0.22; hz = hz / h * 0.22; }
+                double vy = v.y;
+                if (next.y > bot.getY() + 0.4 || bot.horizontalCollision) vy = Math.max(vy, 0.3); // up onto the bank
+                else if (bot.isUnderWater()) vy = Math.max(vy, 0.04);
+                bot.setDeltaMovement(hx, vy, hz);
+            }
+        } else if (bot.isUnderWater()) {
+            bot.setDeltaMovement(v.x, Math.max(v.y, 0.04), v.z);
+        }
+    }
+
+    private int wetTicks;
+    @Nullable private BlockPos dryLand;
+
+    /**
+     * Stuck bobbing in water (deep water, no way out it can path)? After a few seconds, head for the nearest dry land:
+     * fly there if it can, otherwise swim straight at it. Returns true while it's doing that.
+     */
+    private boolean waterEscape() {
+        if (dryLand != null) {
+            Vec3 t = Vec3.atBottomCenterOf(dryLand);
+            if (!bot.isInWater() && bot.onGround() || bot.position().distanceToSqr(t) < 2.5 || wetTicks++ > 600) {
+                dryLand = null; wetTicks = 0; land();
+                return false;
+            }
+            if (mayFly()) flyTowards(t.add(0, 0.5, 0), 1.2);
+            else { bot.getNavigation().moveTo(t.x, t.y, t.z, 1.2); if (bot.horizontalCollision) bot.getJumpControl().jump(); }
+            return true;
+        }
+        boolean stuck = bot.isInWater() && !flying && (stack.isEmpty() || apTarget != null && apStill >= 40);
+        wetTicks = stuck ? wetTicks + 1 : 0;
+        if (wetTicks < 80) return false;
+        wetTicks = 0;
+        dryLand = nearestDryLand();
+        if (dryLand == null) return false;
+        bot.getNavigation().stop();
+        return true;
+    }
+
+    @Nullable
+    private BlockPos nearestDryLand() {
+        BlockPos at = bot.blockPosition();
+        for (int r = 2; r <= 32; r += 2)
+            for (int a = 0; a < 16; a++) {
+                double ang = a * Math.PI / 8;
+                int x = at.getX() + (int) Math.round(Math.cos(ang) * r), z = at.getZ() + (int) Math.round(Math.sin(ang) * r);
+                int y = level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+                BlockPos top = new BlockPos(x, y, z);
+                if (!level().getFluidState(top.below()).isEmpty() || !level().getFluidState(top).isEmpty()) continue;
+                if (level().getBlockState(top.below()).getCollisionShape(level(), top.below()).isEmpty()) continue;
+                if (Math.abs(y - at.getY()) > 8) continue;
+                return top;
+            }
+        return null;
+    }
+
+    /** Stop flying and drop gently. */
+    public void land() {
+        if (!flying) return;
+        flying = false;
+        bot.setNoGravity(false);
+        bot.fallDistance = 0;
+        Vec3 v = bot.getDeltaMovement();
+        bot.setDeltaMovement(v.x * 0.3, Math.max(v.y, -0.2), v.z * 0.3);
+    }
     private Vec3 apLast = Vec3.ZERO;
 
     public BotBrain(BuilderBotEntity bot) {
@@ -609,10 +756,14 @@ public class BotBrain {
         if (combatTick()) return; // fighting first, then back to work
         if (bot.tickCount % 10 == 0) pickUpItems(new AABB(bot.blockPosition()).inflate(1.5), null);
         if (bot.tickCount % 20 == 0) updateChunks();
-        if (bot.isNoGravity() && (stack.isEmpty() || supportedBelow())) bot.setNoGravity(false);
+        swimTick();
+        if (waterEscape()) return;
+        if (flying && bot.tickCount - lastFlyTick > 3) land();
+        if (flying) bot.fallDistance = 0;
+        if (!flying && bot.isNoGravity() && (stack.isEmpty() || supportedBelow())) bot.setNoGravity(false);
         if (stack.isEmpty()) {
             if (bot.isGuarding()) guardTick();
-            if (bot.tickCount % 10 == 0) stanceTick();
+            if (bot.tickCount % 10 == 0 || flying) stanceTick();
             if (bot.tickCount % 100 == 0) autoJobs();
             return;
         }
@@ -698,6 +849,10 @@ public class BotBrain {
                 say(d2 > 24 * 24 ? "Hang on, I'm coming to help!" : "I've got it!");
             }
             if (d2 > 24 * 24 && mayTeleport()) { teleportNear(foe.blockPosition()); d2 = bot.distanceToSqr(foe); }
+        }
+        if (d2 > 12 * 12 && !mayTeleport() && mayFly() && (defending || chaseTicks > 40)) {
+            flyTowards(foe.position(), 3);
+            return true;
         }
         bot.getLookControl().setLookAt(foe, 30.0F, 30.0F);
         if (d2 > 3.2 * 3.2) {
@@ -785,6 +940,7 @@ public class BotBrain {
         int keep = sv.stance == Survival.Stance.GUARD ? 3 : BotConfig.SURVIVAL_FOLLOW_DISTANCE.get();
         double d = bot.distanceTo(o);
         if (d > 96 && mayTeleport()) { teleportToPlayer(o); return; }
+        if (d > 20 && mayFly() || flying && d > keep + 2) { flyTowards(o.position().add(0, 1, 0), keep); return; }
         if (d > keep) bot.getNavigation().moveTo(o, d > 12 ? 1.25 : 1.0);
         else { bot.getNavigation().stop(); bot.getLookControl().setLookAt(o); }
     }
@@ -1267,22 +1423,33 @@ public class BotBrain {
             apStill = 0;
             apLast = bot.position();
             // far away: teleport straight there instead of walking
-            if (mayTeleport() && bot.position().distanceToSqr(c) > (double) BotConfig.TELEPORT_DISTANCE.get() * BotConfig.TELEPORT_DISTANCE.get()
-                    && teleportNear(target)) {
+            apFly = false;
+            boolean far = bot.position().distanceToSqr(c) > (double) BotConfig.TELEPORT_DISTANCE.get() * BotConfig.TELEPORT_DISTANCE.get();
+            if (mayTeleport() && far && teleportNear(target)) {
                 return MOVING; // next tick it's within reach
             }
-            walkTo(target);
+            if (far && mayFly()) apFly = true; // fly over instead of a long walk
+            else walkTo(target);
         }
         apTicks++;
+        if (apFly) {
+            int f = flyTowards(c, Math.max(1.5, reach - 0.5));
+            if (f == FLY_BLOCKED) { apFly = false; apStill = 0; walkTo(target); } // under a roof: walk the last bit
+            if (apTicks >= 2400) { apTarget = null; land(); return FAILED; }
+            return MOVING; // arrival is checked at the top next tick
+        }
         if (apTicks % 20 == 0) {
-            if (bot.position().distanceToSqr(apLast) < 0.5) apStill += 20;
-            else apStill = 0;
+            if (bot.position().distanceToSqr(apLast) < 0.5) {
+                apStill += 20;
+                if (bot.onGround()) bot.getJumpControl().jump(); // a hop often frees it (a lip, a slab, a hole)
+            } else apStill = 0;
             apLast = bot.position();
             if (bot.getNavigation().isDone()) walkTo(target);
         }
         if (apStill >= 60 || apTicks >= 400) {
+            if (mayTeleport() && teleportNear(target)) { apTarget = null; return MOVING; }
+            if (mayFly() && apTicks < 2400) { apFly = true; apStill = 0; return MOVING; } // can't walk there: fly
             apTarget = null;
-            if (mayTeleport() && teleportNear(target)) return MOVING;
             return FAILED;
         }
         return MOVING;

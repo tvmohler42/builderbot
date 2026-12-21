@@ -55,6 +55,7 @@ public final class GuideBook {
             "§6§lMachine tools§r\n§o\"rebuild alloy\"§r\n§o\"copy alloy\"§r\n§o\"improve alloy\"§r\n§o\"undo alloy\"§r\n§o/bot faster alloy§r\n§o/bot advise alloy§r\n§o/bot supply§r feeds blaze burners lava",
             "§6§l14 Repairs§r\nSomeone breaks a block of a learned machine, or a creeper blows it up? It tells you and puts it back after 10 seconds.\n\nOn purpose? Say\n§o\"leave it\"§r.",
             "§6§lAnywhere§r\nIt keeps its own area loaded, so it works and fixes things even when you're far away.\n\nIt keeps your base safe: it never mines near your home.",
+            "§6§lFlying§r\nIt has a little jetpack. Far jobs, catching up with you, a fight across a river: it flies over and lands, instead of teleporting.\n\n§8Server setting: allowFlight§r",
             "§6§l15 Trips & mining§r\nIt mines in real caves away from your base, and goes to another cave if one is blocked.\n\nNeeds something from the Nether or End? It goes there.",
             "§6§lAdventures§r\n§o/bot raid fortress§r\n§o/bot trade mending§r\n§o/bot scout 200§r\n§o\"come here\"§r\n§o\"go home\"§r\n§o/bot tp§r (if allowed)",
             "§6§l16 Jobs & lists§r\n§o\"stop\"§r\n§o\"continue\"§r the job you stopped\n§o\"continue building\"§r\n§o/bot jobs§r paused jobs\n§o\"status\"§r\n§o\"... then ...\"§r queue",

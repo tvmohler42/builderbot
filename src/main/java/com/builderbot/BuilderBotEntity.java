@@ -100,7 +100,12 @@ public class BuilderBotEntity extends PathfinderMob {
         if (getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation nav) {
             nav.setCanOpenDoors(true);
             nav.setCanPassDoors(true);
+            nav.setCanFloat(true); // plan paths that swim across water instead of getting stuck bobbing in it
+            nav.setMaxVisitedNodesMultiplier(4.0F); // search harder for a way around things before giving up
         }
+        // water is fine to cross (a little slower than land); still keeps away from lava, fire and cactus
+        setPathfindingMalus(net.minecraft.world.level.pathfinder.BlockPathTypes.WATER, 1.5F);
+        setPathfindingMalus(net.minecraft.world.level.pathfinder.BlockPathTypes.WATER_BORDER, 0.0F);
     }
 
     public static AttributeSupplier.Builder createAttributes() {

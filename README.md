@@ -270,6 +270,17 @@ loaded) and the nearest place to dig it up. Fetching, gathering and building tel
 
 
 
+
+### Flying
+
+The bot has a little jetpack. When something is far away, when walking gets stuck, when it's catching up with you or
+heading to a fight, it flies there (cruising a few blocks above the ground, climbing over walls) and lands, instead of
+teleporting. `allowFlight` and `flightSpeed` in the config; survival mode has its own `allowFlight` switch.
+
+**Getting around:** it plans paths that swim across water (at a proper swimming speed, climbing out at the bank),
+searches harder for a way around obstacles, hops when it's stuck on a lip or in a hole, and if it ever ends up stuck
+in deep water it heads for the nearest dry land.
+
 ## Survival Companion Mode
 
 Start a new world with nothing but the bot: say **"help me survive"** (`/bot survival on`). It's a behaviour profile on

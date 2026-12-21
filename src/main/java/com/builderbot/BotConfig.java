@@ -23,7 +23,8 @@ public final class BotConfig {
     public static final ForgeConfigSpec.BooleanValue ALLOW_CREATIVE;
     public static final ForgeConfigSpec.BooleanValue SHOW_PROGRESS;
     public static final ForgeConfigSpec.BooleanValue KEEP_BOT_LOADED;
-    public static final ForgeConfigSpec.BooleanValue DEFEND_OWNER;
+    public static final ForgeConfigSpec.BooleanValue DEFEND_OWNER, ALLOW_FLIGHT, SURVIVAL_FLIGHT;
+    public static final ForgeConfigSpec.DoubleValue FLIGHT_SPEED;
     // survival companion mode
     public static final ForgeConfigSpec.BooleanValue SURVIVAL_ALLOWED, SURVIVAL_TELEPORT, SURVIVAL_GATHER, SURVIVAL_BUILD, SURVIVAL_RECOVERY;
     public static final ForgeConfigSpec.ConfigValue<String> SURVIVAL_AUTONOMY, SURVIVAL_COMBAT;
@@ -63,6 +64,11 @@ public final class BotConfig {
         DEFEND_OWNER = b.comment("If a mob attacks its owner (or a creeper sneaks up) anywhere in the same dimension, the bot drops what",
                         "it's doing, teleports over, deals with it, then goes back to where it was and carries on.")
                 .define("defendOwner", true);
+        ALLOW_FLIGHT = b.comment("The bot can fly (a little jetpack) to get places it can't walk to quickly: far jobs, catching up",
+                        "with you, reaching a fight, crossing water and cliffs. Used instead of teleporting when teleporting is off.")
+                .define("allowFlight", true);
+        FLIGHT_SPEED = b.comment("Flying speed in blocks per tick (0.6 = 12 blocks a second; sprinting is about 0.28).")
+                .defineInRange("flightSpeed", 0.6, 0.1, 2.0);
         KEEP_BOT_LOADED = b.comment("Keep the 3x3 chunks around each bot loaded all the time (not just while it works), so it keeps running,",
                         "fixing machines and doing its rounds anywhere in the world, even when you're far away or in another dimension.")
                 .define("keepBotLoaded", true);
@@ -114,6 +120,7 @@ public final class BotConfig {
                 .define("combat", "defend", v -> v instanceof String s && java.util.Set.of("passive", "defend", "aggressive").contains(s));
         SURVIVAL_TELEPORT = b.comment("Let the bot teleport while survival mode is on (to you, into caves, to fights). Off keeps it a walking companion.")
                 .define("allowTeleport", false);
+        SURVIVAL_FLIGHT = b.comment("Let the bot fly in survival mode (if allowFlight is on).").define("allowFlight", true);
         SURVIVAL_GATHER = b.comment("Let it gather, hunt, mine and craft on its own in survival mode (tools, food, iron, beds).").define("allowGathering", true);
         SURVIVAL_BUILD = b.comment("Let it offer shelters, a starter base and torches in survival mode (it always asks first).").define("allowBuilding", true);
         SURVIVAL_RECOVERY = b.comment("When its owner dies, go to the spot and bring back their dropped items (graves are never opened; it guides you to them).")

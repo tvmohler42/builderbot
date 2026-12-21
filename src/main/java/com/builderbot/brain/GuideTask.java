@@ -80,6 +80,10 @@ public class GuideTask extends Task {
             b.teleportToPlayer(p);
             return Status.RUNNING;
         }
+        if (botToPlayer > 24 && b.mayFly()) {
+            b.flyTowards(p.position().add(0, 1, 0), 6);
+            return Status.RUNNING;
+        }
         if (botToPlayer > 14) {
             b.bot.getNavigation().stop();
             b.bot.getLookControl().setLookAt(p);
