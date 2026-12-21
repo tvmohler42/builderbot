@@ -256,6 +256,21 @@ loaded) and the nearest place to dig it up. Fetching, gathering and building tel
 
 
 
+
+### Notes, safety rules, to-do list, history, stats, recall
+
+- **Notes:** "remember that my iron goes in area2" (`/bot remember <text>`, `/bot notes`, `/bot unremember <n>`). The AI brain uses them.
+- **Safety rules:** "never use my last 32 diamonds" (`/bot reserve minecraft:diamond 32`), "never touch netherite" (`-1`), `0` removes the rule.
+  It won't take those from your chests for any job.
+- **To-do list:** "then sort my chests" / "after that fill area1 with the same" (`/bot then <command>`, `/bot queue`, `/bot queue clear`).
+  It works through the list in order. The AI brain splits long orders into a list by itself.
+- **History:** "what did you do today?" (`/bot history`): finished and failed jobs with times. It's saved with the world.
+- **Stats:** `/bot stats`: blocks placed and mined, builds, monsters beaten, knockouts, biggest build.
+- **Personality:** occasional comments on finished builds, damage and fights. `/bot personality chatty|normal|quiet`.
+- **Emergency recall:** "recall" (`/bot recall`) drops everything and teleports home (even from another dimension), fully repaired.
+- **Explosion repair:** anything a creeper or TNT blows up near its home (or in your protected areas) gets rebuilt
+  automatically, with the same blocks.
+
 ### Progress bar, saved jobs, morning rounds, keep-stocked
 
 - **Progress bar:** while it works, its owner sees a bar at the top of the screen ("Stan: Build iron_farm (34/66) > Get 3 Shaft").

@@ -107,6 +107,83 @@ public final class BotCommands {
                             + mods.stream().map(m -> m.getDisplayName()).filter(n -> !n.equals("Minecraft") && !n.equals("Forge")).limit(12)
                             .collect(java.util.stream.Collectors.joining(", ")) + "...");
                 })))
+                // ---- notes it remembers
+                .then(Commands.literal("remember").then(Commands.argument("text", StringArgumentType.greedyString())
+                        .executes(c -> withBot(c, (bot, p) -> {
+                            bot.getNotes().add(StringArgumentType.getString(c, "text"));
+                            while (bot.getNotes().size() > 40) bot.getNotes().remove(0);
+                            bot.botBrain().say("Got it, I'll remember that.");
+                        }))))
+                .then(Commands.literal("notes").executes(c -> withBot(c, (bot, p) -> {
+                    var n = bot.getNotes();
+                    if (n.isEmpty()) { bot.botBrain().say("You haven't asked me to remember anything. Say \"remember that ...\"."); return; }
+                    StringBuilder sb = new StringBuilder("What I remember: ");
+                    for (int i = 0; i < n.size(); i++) sb.append(i + 1).append(") ").append(n.get(i)).append("  ");
+                    bot.botBrain().say(sb.toString().trim());
+                })))
+                .then(Commands.literal("unremember").then(Commands.argument("number", IntegerArgumentType.integer(0, 100))
+                        .executes(c -> withBot(c, (bot, p) -> {
+                            int i = IntegerArgumentType.getInteger(c, "number");
+                            if (i == 0) { bot.getNotes().clear(); bot.botBrain().say("Forgot everything you told me."); return; }
+                            if (i <= bot.getNotes().size()) bot.botBrain().say("Forgot: " + bot.getNotes().remove(i - 1));
+                        }))))
+                // ---- safety rules
+                .then(Commands.literal("reserve")
+                        .executes(c -> withBot(c, (bot, p) -> bot.botBrain().say(bot.getReserved().isEmpty() ? "No safety rules. Say \"never use my last 32 diamonds\"."
+                                : "Safety rules: " + bot.getReserved().entrySet().stream().map(e -> e.getValue() < 0 ? "never use " + BotBrain.name(e.getKey())
+                                : "keep at least " + e.getValue() + " " + BotBrain.name(e.getKey())).collect(java.util.stream.Collectors.joining("; ")) + ".")))
+                        .then(Commands.argument("item", ItemArgument.item(ctx))
+                                .then(Commands.argument("count", IntegerArgumentType.integer(-1, 100000))
+                                        .executes(c -> withBot(c, (bot, p) -> {
+                                            Item it = ItemArgument.getItem(c, "item").getItem();
+                                            int n = IntegerArgumentType.getInteger(c, "count");
+                                            if (n == 0) { bot.getReserved().remove(it); bot.botBrain().say("I can use all your " + BotBrain.name(it) + " again."); return; }
+                                            bot.getReserved().put(it, n);
+                                            bot.botBrain().say(n < 0 ? "I'll never take " + BotBrain.name(it) + " from your chests."
+                                                    : "I'll always leave at least " + n + " " + BotBrain.name(it) + " in your chests.");
+                                        })))))
+                // ---- job queue
+                .then(Commands.literal("then").then(Commands.argument("command", StringArgumentType.greedyString())
+                        .executes(c -> withBot(c, (bot, p) -> {
+                            String cmd = StringArgumentType.getString(c, "command").replaceFirst("^/?bot ", "");
+                            if (bot.botBrain().currentJob() == null && bot.getQueue().isEmpty()) {
+                                java.util.UUID prev = REMOTE_TARGET.get();
+                                REMOTE_TARGET.set(bot.getUUID());
+                                try { p.getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "bot " + cmd); }
+                                finally { REMOTE_TARGET.set(prev); }
+                                return;
+                            }
+                            bot.getQueue().add(cmd);
+                            bot.botBrain().say("Added to my list (#" + bot.getQueue().size() + "): " + cmd);
+                        }))))
+                .then(Commands.literal("queue")
+                        .executes(c -> withBot(c, (bot, p) -> bot.botBrain().say(bot.getQueue().isEmpty() ? "My to-do list is empty."
+                                : "To do next: " + String.join("; ", bot.getQueue()) + ".")))
+                        .then(Commands.literal("clear").executes(c -> withBot(c, (bot, p) -> { bot.getQueue().clear(); bot.botBrain().say("To-do list cleared."); }))))
+                // ---- history, stats, personality, recall
+                .then(Commands.literal("history").executes(c -> withBot(c, (bot, p) -> {
+                    var h = bot.getHistory();
+                    if (h.isEmpty()) { bot.botBrain().say("I haven't finished any jobs yet."); return; }
+                    for (String line : h.subList(Math.max(0, h.size() - 10), h.size())) p.sendSystemMessage(BotBrain.tagged(bot.getName().getString(), line));
+                })))
+                .then(Commands.literal("stats").executes(c -> withBot(c, (bot, p) -> {
+                    var s = bot.getStats();
+                    bot.botBrain().say("Blocks placed: " + s.getOrDefault("blocks_placed", 0L) + ". Blocks mined: " + s.getOrDefault("blocks_mined", 0L)
+                            + ". Builds finished: " + s.getOrDefault("builds", 0L) + ". Monsters beaten: " + s.getOrDefault("kills", 0L)
+                            + ". Times knocked out: " + s.getOrDefault("knockouts", 0L) + "."
+                            + (bot.getBiggestBuild().isEmpty() ? "" : " My biggest build: " + bot.getBiggestBuild() + " (" + s.getOrDefault("biggest_build_blocks", 0L) + " blocks)."));
+                })))
+                .then(Commands.literal("personality")
+                        .then(Commands.literal("chatty").executes(c -> withBot(c, (bot, p) -> { bot.setPersonality("chatty"); bot.botBrain().say("Oh, we're going to have so much to talk about."); })))
+                        .then(Commands.literal("normal").executes(c -> withBot(c, (bot, p) -> { bot.setPersonality("normal"); bot.botBrain().say("Back to my usual self."); })))
+                        .then(Commands.literal("quiet").executes(c -> withBot(c, (bot, p) -> { bot.setPersonality("quiet"); bot.botBrain().say("Understood. Just the facts from now on."); }))))
+                .then(Commands.literal("recall").executes(c -> withBot(c, (bot, p) -> {
+                    bot.botBrain().stop();
+                    if (!bot.hasHome()) { bot.botBrain().say("I don't have a home set, so I'm coming to you instead."); bot.botBrain().teleportToPlayer(p); return; }
+                    bot.botBrain().say("Emergency recall: heading home.");
+                    bot.heal(bot.getMaxHealth());
+                    bot.botBrain().teleportHome();
+                })))
                 .then(Commands.literal("keep")
                         .executes(c -> withBot(c, (bot, p) -> bot.botBrain().say(bot.getKeepStocked().isEmpty()
                                 ? "I'm not keeping anything stocked. Say \"keep 64 iron in storage\" (/bot keep <item> <count>)."
@@ -843,7 +920,7 @@ public final class BotCommands {
         brain.say(sb.toString().trim());
     }
 
-    private static final java.util.Set<String> INSTANT = java.util.Set.of("stop", "come", "tp", "status", "home", "show", "upgrades", "help", "guide", "continue");
+    private static final java.util.Set<String> INSTANT = java.util.Set.of("stop", "come", "tp", "status", "home", "show", "upgrades", "help", "guide", "continue", "recall", "stats", "history", "queue", "notes");
 
     /**
      * Something you said (voice, chat or the phone), with the quick parser's guess: "cmd || what you said".

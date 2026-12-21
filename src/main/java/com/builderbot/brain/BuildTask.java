@@ -64,6 +64,8 @@ public class BuildTask extends Task {
     public BuildTask withSource(net.minecraft.nbt.CompoundTag src) { this.source = src; return this; }
     @org.jetbrains.annotations.Nullable public net.minecraft.nbt.CompoundTag source() { return source; }
 
+    public int placedCount() { return placed; }
+
     public float progress() { return order.isEmpty() ? 1F : Math.min(1F, idx / (float) order.size()); }
 
     /** Before starting: what the whole build needs, what's already on hand, and anything it can't make yet. */
@@ -265,6 +267,7 @@ public class BuildTask extends Task {
         b.level().playSound(null, p.pos(), st.getPlaceSound(), SoundSource.BLOCKS, (st.getVolume() + 1.0F) / 2.0F, st.getPitch() * 0.8F);
         b.bot.swing(InteractionHand.MAIN_HAND);
         placed++;
+        b.bot.stat("blocks_placed", 1);
         idx++;
         return Status.RUNNING;
     }

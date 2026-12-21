@@ -110,6 +110,60 @@ public class BotBrain {
 
     public boolean hasPausedJob() { return !paused.isEmpty(); }
 
+    // ------------------------------------------------------------------ history, personality, repairs
+
+    /** Write a finished (or failed) job into its history ("what did you do today?"). */
+    private void logJob(Task root, boolean ok) {
+        if (root instanceof GoToTask || root instanceof ShowProblemTask) return;
+        long day = level().getDayTime() / 24000L + 1;
+        String when = java.time.LocalTime.now().withNano(0).withSecond(0).toString();
+        String line = "Day " + day + " " + when + ": " + (ok ? "" : "couldn't finish: ") + root.describe()
+                + (ok ? "" : " (" + lastFailure + ")");
+        java.util.List<String> h = bot.getHistory();
+        h.add(line);
+        while (h.size() > 60) h.remove(0);
+        if (ok && root instanceof BuildTask bt) {
+            bot.stat("builds", 1);
+            int n = bt.placedCount();
+            if (n > 0 && n >= bot.getStats().getOrDefault("biggest_build_blocks", 0L)) {
+                bot.getStats().put("biggest_build_blocks", (long) n);
+                bot.setBiggestBuild(bt.name());
+            }
+            quip("build_done");
+        }
+        if (!ok) quip("failed");
+    }
+
+    private long lastQuip;
+
+    /** An occasional bit of personality (never more than once a minute; never in quiet mode). */
+    public void quip(String event) {
+        String mode = bot.getPersonality();
+        if (mode.equals("quiet")) return;
+        long now = level().getGameTime();
+        int gap = mode.equals("chatty") ? 600 : 1800;
+        if (now - lastQuip < gap || bot.getRandom().nextFloat() > (mode.equals("chatty") ? 0.9F : 0.5F)) return;
+        lastQuip = now;
+        String[] lines = switch (event) {
+            case "build_done" -> new String[]{"Construction complete. I must say, we work well together.", "Another one built. I'm getting good at this.",
+                    "Done! Stand back and admire it."};
+            case "failed" -> new String[]{"Well, that wasn't supposed to happen.", "I'll get it next time.", "Not my finest moment."};
+            case "stuck" -> new String[]{"I'm beginning to suspect this wall is intentional.", "Who designed this path? Oh. Right."};
+            case "hurt" -> new String[]{"My chassis is having some disagreements with reality.", "Ow. That's coming out of my repair budget."};
+            case "start" -> new String[]{"Understood. Let's make something useful.", "On it.", "Leave it to me."};
+            case "kill" -> new String[]{"Pest control complete.", "That's one less problem."};
+            default -> new String[]{};
+        };
+        if (lines.length > 0) say(lines[bot.getRandom().nextInt(lines.length)]);
+    }
+
+    private int pendingDamage;
+
+    /** An explosion damaged the base: fix it once things calm down. */
+    public void noteDamage(int blocks) {
+        pendingDamage += blocks;
+    }
+
     // ------------------------------------------------------------------ progress bar
 
     private net.minecraft.server.level.ServerBossEvent bar;
@@ -362,6 +416,7 @@ public class BotBrain {
         if (parent != null) {
             parent.childFinished(s == Task.Status.DONE);
         } else {
+            logJob(top, s == Task.Status.DONE);
             bot.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
             bot.setNoGravity(false);
             excludeMin = excludeMax = null;
@@ -419,6 +474,7 @@ public class BotBrain {
             return true;
         }
         if (bot.doHurtTarget(foe)) {
+            if (!foe.isAlive()) { bot.stat("kills", 1); quip("kill"); }
             foe.setDeltaMovement(foe.getDeltaMovement().add(0, 0.45, 0)); // golem-style toss
             foe.hurtMarked = true;
         }
@@ -518,6 +574,34 @@ public class BotBrain {
         long now = level().getGameTime();
         UUID oid = bot.getOwner();
         ServerPlayer own = oid == null ? null : level().getServer().getPlayerList().getPlayer(oid);
+        // explosion damage near home: put it back
+        if (!bot.getRepairs().isEmpty()) {
+            java.util.List<BuildTask.Placement> fix = new java.util.ArrayList<>();
+            bot.getRepairs().forEach((p, st) -> { if (level().isLoaded(p) && level().getBlockState(p).getBlock() != st.getBlock()) fix.add(new BuildTask.Placement(p, st)); });
+            bot.getRepairs().clear();
+            pendingDamage = 0;
+            if (!fix.isEmpty()) {
+                say("Something blew up " + fix.size() + " blocks near home. Fixing it.");
+                start(new BuildTask("explosion repairs", fix, this), oid);
+                return;
+            }
+        }
+        // the job queue: next order
+        if (!bot.getQueue().isEmpty()) {
+            String next = bot.getQueue().remove(0);
+            ServerPlayer who = boss != null ? level().getServer().getPlayerList().getPlayer(boss) : own;
+            if (who != null) {
+                say("Next on my list: " + next);
+                UUID prev = com.builderbot.BotCommands.REMOTE_TARGET.get();
+                com.builderbot.BotCommands.REMOTE_TARGET.set(bot.getUUID());
+                try {
+                    level().getServer().getCommands().performPrefixedCommand(who.createCommandSourceStack(), "bot " + next);
+                } finally {
+                    com.builderbot.BotCommands.REMOTE_TARGET.set(prev);
+                }
+                return;
+            }
+        }
         if (announceJobs && own != null && own.level() == level() && own.distanceToSqr(bot) < 48 * 48) {
             announceJobs = false;
             boss = oid;
@@ -813,6 +897,7 @@ public class BotBrain {
 
     /** Breaks a block, putting its drops straight into the bot's inventory. */
     public void breakBlock(BlockPos pos, ItemStack tool) {
+        bot.stat("blocks_mined", 1);
         ServerLevel l = level();
         BlockState st = l.getBlockState(pos);
         BlockEntity be = l.getBlockEntity(pos);
@@ -903,6 +988,16 @@ public class BotBrain {
         Map.Entry<BlockPos, String> e = new java.util.ArrayList<>(s.entrySet()).get(showIdx % s.size());
         showIdx++;
         return e;
+    }
+
+    /** Straight home, even from another dimension (emergency recall). */
+    public void teleportHome() {
+        BlockPos h = bot.getHome();
+        net.minecraft.world.phys.Vec3 to = net.minecraft.world.phys.Vec3.atBottomCenterOf(h);
+        ServerLevel home = level().getServer().getLevel(bot.getHomeDim());
+        bot.getNavigation().stop();
+        if (home != null && home != level()) bot.changeDimension(home, new HopTeleporter(to));
+        else bot.teleportTo(to.x, to.y, to.z);
     }
 
     /** Teleport next to another entity (e.g. the bot it's helping), even in another dimension. */

@@ -47,6 +47,13 @@ final class AiTools {
                 .append("(no made-up water, digging or trips). If you're not sure what the player wants, ask one short question instead of guessing. ")
                 .append("Player speech comes from a voice recognizer and may have wrong words: pick the command that best fits the sound of it ")
                 .append("(e.g. \"sort my chest\" = sort, \"come hear\" = come, \"get me dime ends\" = get minecraft:diamond).\n\n");
+        if (!bot.getNotes().isEmpty()) s.append("Things the owner asked you to remember: ").append(String.join("; ", bot.getNotes())).append(".\n");
+        if (!bot.getReserved().isEmpty()) s.append("Safety rules (never break these): ").append(bot.getReserved().entrySet().stream()
+                .map(e -> e.getValue() < 0 ? "never use " + BotBrain.name(e.getKey()) : "keep at least " + e.getValue() + " " + BotBrain.name(e.getKey()))
+                .collect(java.util.stream.Collectors.joining("; "))).append(".\n");
+        if (!bot.getHistory().isEmpty()) s.append("Recent jobs: ").append(String.join("; ", bot.getHistory().subList(Math.max(0, bot.getHistory().size() - 5), bot.getHistory().size()))).append(".\n");
+        s.append("For orders with several steps, start the first one and add each next one with 'then <command>' (a to-do list it works through). ")
+                .append("When the player tells you a fact or preference to keep, use 'remember <text>'.\n");
         s.append("This modpack has ").append(net.minecraftforge.fml.ModList.get().size()).append(" mods. Use list_mods, search_items and how_to_make ")
                 .append("to know what's installed and how things are made; the bot can craft and process with any mod's recipes. ")
                 .append("To build something (\"build me an iron farm\"), check list_schematics and run 'build <name>'; it gathers the materials itself. ")
@@ -57,7 +64,7 @@ final class AiTools {
                 .append("build <schematic> [0|90|180|270] | schematics | come | home | sethome | stop | status\n")
                 .append("sort | move <from> <to> [item_id] | fill [where] (places: area name, here, chest, storage) | chest area [radius] | area list\n")
                 .append("farm add <name> | collect [farm] | ranch <cow|sheep|pig|chicken|rabbit|goat> [keep] | cropfarm <wheat|carrot|potato|beetroot> | tend | fields\n")
-                .append("learn <name> [radius] (machine the player looks at) | machines | maintain [name] | check | rebuild <name> | copy <name> [rot] | improve <name> | undo <name> | forget <name> | keep <item_id> <count> (keep that many in storage; 0 = stop) | routine on|off|now | assist <bot name or owner name> (help another bot with its job) | continue (resume the job that was interrupted by stop/come) | store [item_id] [count] (put things in the chests) | store all | mode creative|survival (owner only) | upgrade armor|strength | upgrades | where <item_id> | supply [name] | show | tp | learnschematic <file> [name] (learn a machine from a schematic and find it) | find <name>\n")
+                .append("learn <name> [radius] (machine the player looks at) | machines | maintain [name] | check | rebuild <name> | copy <name> [rot] | improve <name> | undo <name> | forget <name> | remember <text> | notes | reserve <item_id> <count> (-1 = never use it, N = always leave N) | then <command> | queue | history | stats | recall | personality chatty|normal|quiet | keep <item_id> <count> (keep that many in storage; 0 = stop) | routine on|off|now | assist <bot name or owner name> (help another bot with its job) | continue (resume the job that was interrupted by stop/come) | store [item_id] [count] (put things in the chests) | store all | mode creative|survival (owner only) | upgrade armor|strength | upgrades | where <item_id> | supply [name] | show | tp | learnschematic <file> [name] (learn a machine from a schematic and find it) | find <name>\n")
                 .append("protect [radius] | unprotect | protections | guard on|off | autopilot on|off | autocare <min> | autofarm <min> | autocollect <min> | autofood on|off\n")
                 .append("name <name> | trust <player> | untrust <name>\n")
                 .append("Item ids look like minecraft:iron_ingot or create:andesite_alloy. 'learn', 'copy', 'farm add', 'chest add', 'ranch' and 'cropfarm' use the block the player is looking at.\n\n");

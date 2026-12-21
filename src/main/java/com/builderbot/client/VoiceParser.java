@@ -202,6 +202,25 @@ public final class VoiceParser {
             return Result.cmd("help");
         }
         if (has(t, "stop", "cancel", "never mind", "nevermind", "quit it")) return Result.cmd("stop");
+        Matcher rem = Pattern.compile("^ ?(?:remember|don't forget|dont forget|note) (?:that )?(.{4,})$").matcher(t.trim());
+        if (rem.find()) return Result.cmd("remember " + rem.group(1).trim());
+        if (has(t, "what do you remember", "your notes")) return Result.cmd("notes");
+        Matcher nv = Pattern.compile("\\bnever (?:use|touch|take)(?: (?:my|the|any))?(?: last (\\d+))? ([a-z ]+)$").matcher(t.trim());
+        if (nv.find()) {
+            String id = resolveItem(nv.group(2).trim());
+            if (id != null) return Result.cmd("reserve " + id + " " + (nv.group(1) == null ? "-1" : nv.group(1)));
+        }
+        Matcher tn = Pattern.compile("^ ?(?:and then|then|after that|when you're done|when youre done|next)[, ]+(.{3,})$").matcher(t.trim());
+        if (tn.find()) {
+            Result inner = parse(tn.group(1));
+            if (inner.command() != null) return Result.cmd("then " + inner.command());
+        }
+        if (has(t, "what's on your list", "whats on your list", "your to do list", "your list")) return Result.cmd("queue");
+        if (has(t, "what did you do", "your history", "what have you done")) return Result.cmd("history");
+        if (has(t, "your stats", "how many blocks", "biggest build", "biggest thing you")) return Result.cmd("stats");
+        if (has(t, "emergency recall", "recall", "come home now", "get home now")) return Result.cmd("recall");
+        if (has(t, "be quiet", "talk less", "stop joking")) return Result.cmd("personality quiet");
+        if (has(t, "be chatty", "talk more", "be funny")) return Result.cmd("personality chatty");
         Matcher km = Pattern.compile("\\bkeep (\\d+|a stack|one stack|two stacks|three stacks|a couple stacks)(?: of)? ([a-z ]+?)(?: in (?:storage|the chests?|my chests?|stock))?$").matcher(t.trim());
         if (km.find()) {
             String q = km.group(1);

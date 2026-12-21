@@ -297,6 +297,12 @@ public class WorldScan {
     public int takeFrom(BlockPos pos, Item item, int n, BotBrain brain) {
         IItemHandler h = handler(level, pos, null);
         if (h == null) return 0;
+        Integer keep = brain.bot.getReserved().get(item); // your safety rules: never use the last N (or any)
+        if (keep != null) {
+            if (keep < 0) return 0;
+            n = Math.min(n, Math.max(0, Storage.countInStorage(brain, item) - keep));
+            if (n <= 0) return 0;
+        }
         int left = n;
         for (int i = 0; i < h.getSlots() && left > 0; i++) {
             if (!h.getStackInSlot(i).is(item)) continue;

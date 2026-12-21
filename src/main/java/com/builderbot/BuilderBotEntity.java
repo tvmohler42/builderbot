@@ -3,6 +3,7 @@ package com.builderbot;
 import com.builderbot.brain.BotBrain;
 import com.builderbot.brain.LearnedMachine;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtUtils;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.core.BlockPos;
@@ -233,6 +234,27 @@ public class BuilderBotEntity extends PathfinderMob {
 
     /** Creative: takes what it needs from the creative menu. Survival (default): mines, crafts and collects everything. */
     private boolean creativeMode;
+    // things you told it to remember, your safety rules, the job queue, history, stats, and explosion damage to fix
+    private final List<String> notes = new ArrayList<>();
+    public List<String> getNotes() { return notes; }
+    private final Map<net.minecraft.world.item.Item, Integer> reserved = new LinkedHashMap<>(); // never go below this many (-1 = never use)
+    public Map<net.minecraft.world.item.Item, Integer> getReserved() { return reserved; }
+    private final List<String> queue = new ArrayList<>();
+    public List<String> getQueue() { return queue; }
+    private final List<String> history = new ArrayList<>();
+    public List<String> getHistory() { return history; }
+    private final Map<String, Long> stats = new LinkedHashMap<>();
+    public Map<String, Long> getStats() { return stats; }
+    public void stat(String key, long add) { stats.merge(key, add, Long::sum); }
+    private String biggestBuild = "";
+    public String getBiggestBuild() { return biggestBuild; }
+    public void setBiggestBuild(String s) { biggestBuild = s; }
+    private String personality = "normal";
+    public String getPersonality() { return personality; }
+    public void setPersonality(String p) { personality = p; }
+    private final Map<BlockPos, net.minecraft.world.level.block.state.BlockState> repairs = new LinkedHashMap<>();
+    public Map<BlockPos, net.minecraft.world.level.block.state.BlockState> getRepairs() { return repairs; }
+
     private final Map<net.minecraft.world.item.Item, Integer> keepStocked = new LinkedHashMap<>();
     public Map<net.minecraft.world.item.Item, Integer> getKeepStocked() { return keepStocked; }
     private boolean dailyRoutine;
@@ -469,6 +491,7 @@ public class BuilderBotEntity extends PathfinderMob {
     }
 
     private void wakeUpAtHome() {
+        stat("knockouts", 1);
         pendingWakeUp = false;
         botBrain.stop();
         BlockPos h = getHome();
@@ -491,6 +514,7 @@ public class BuilderBotEntity extends PathfinderMob {
             return false;
         }
         if (source.is(DamageTypeTags.IS_EXPLOSION)) amount *= 1.0F - 0.14F * armorLevel; // armor softens blasts
+        if (!level().isClientSide && getHealth() - amount < getMaxHealth() * 0.3F) botBrain.quip("hurt");
         // its owner and trusted friends can't hurt it by accident
         if (source.getEntity() instanceof Player pl && canControl(pl) && !pl.isCreative()) return false;
         return super.hurt(source, amount);
@@ -537,6 +561,31 @@ public class BuilderBotEntity extends PathfinderMob {
         });
         tag.put("KeepStocked", keep);
         tag.put("Jobs", botBrain.saveJobs());
+        ListTag nl = new ListTag();
+        for (String n : notes) nl.add(net.minecraft.nbt.StringTag.valueOf(n));
+        tag.put("Notes", nl);
+        ListTag ql = new ListTag();
+        for (String q : queue) ql.add(net.minecraft.nbt.StringTag.valueOf(q));
+        tag.put("Queue", ql);
+        ListTag hl = new ListTag();
+        for (String h : history) hl.add(net.minecraft.nbt.StringTag.valueOf(h));
+        tag.put("History", hl);
+        CompoundTag res = new CompoundTag();
+        reserved.forEach((it, n) -> res.putInt(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(it).toString(), n));
+        tag.put("Reserved", res);
+        CompoundTag st = new CompoundTag();
+        stats.forEach(st::putLong);
+        tag.put("Stats", st);
+        tag.putString("BiggestBuild", biggestBuild);
+        tag.putString("Personality", personality);
+        ListTag rl = new ListTag();
+        repairs.forEach((p, s) -> {
+            CompoundTag r = new CompoundTag();
+            r.put("Pos", NbtUtils.writeBlockPos(p));
+            r.put("State", NbtUtils.writeBlockState(s));
+            rl.add(r);
+        });
+        tag.put("Repairs", rl);
         tag.putInt("StrengthLevel", strengthLevel);
         CompoundTag sm = new CompoundTag();
         schematicMachines.forEach(sm::putString);
@@ -583,6 +632,29 @@ public class BuilderBotEntity extends PathfinderMob {
             if (it != Items.AIR) keepStocked.put(it, keep.getInt(k));
         }
         botBrain.loadJobs(tag.getList("Jobs", Tag.TAG_COMPOUND));
+        notes.clear();
+        for (Tag t : tag.getList("Notes", Tag.TAG_STRING)) notes.add(t.getAsString());
+        queue.clear();
+        for (Tag t : tag.getList("Queue", Tag.TAG_STRING)) queue.add(t.getAsString());
+        history.clear();
+        for (Tag t : tag.getList("History", Tag.TAG_STRING)) history.add(t.getAsString());
+        reserved.clear();
+        CompoundTag res = tag.getCompound("Reserved");
+        for (String k : res.getAllKeys()) {
+            var it = net.minecraft.core.registries.BuiltInRegistries.ITEM.get(net.minecraft.resources.ResourceLocation.tryParse(k));
+            if (it != Items.AIR) reserved.put(it, res.getInt(k));
+        }
+        stats.clear();
+        CompoundTag st = tag.getCompound("Stats");
+        for (String k : st.getAllKeys()) stats.put(k, st.getLong(k));
+        biggestBuild = tag.getString("BiggestBuild");
+        if (tag.contains("Personality")) personality = tag.getString("Personality");
+        repairs.clear();
+        for (Tag t : tag.getList("Repairs", Tag.TAG_COMPOUND)) {
+            CompoundTag r = (CompoundTag) t;
+            repairs.put(NbtUtils.readBlockPos(r.getCompound("Pos")),
+                    NbtUtils.readBlockState(level().holderLookup(net.minecraft.core.registries.Registries.BLOCK), r.getCompound("State")));
+        }
         strengthLevel = Math.min(MAX_LEVEL, tag.getInt("StrengthLevel"));
         applyStats();
         if (tag.contains("BotInventory", Tag.TAG_LIST)) {
