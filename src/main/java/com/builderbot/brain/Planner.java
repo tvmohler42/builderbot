@@ -303,10 +303,18 @@ public final class Planner {
         Set<Item> visiting = b.itemsBeingObtained();
         Item best = cands[0].getItem();
         double bestCost = INF * 2;
+        boolean anyLog = false;
+        for (ItemStack c : cands) {
+            String path = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(c.getItem()).getPath();
+            if (path.endsWith("_log") || path.endsWith("_stem")) anyLog = true;
+        }
         for (ItemStack c : cands) {
             Item it = c.getItem();
             int have = ctx.stock(it);
             double cost = have > 0 ? -have : ctx.cost(it, 1, new HashSet<>(visiting));
+            // planks from "any log": use plain logs from trees, not bark blocks or stripped logs (those are made from logs)
+            String path = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(it).getPath();
+            if (have <= 0 && anyLog && (path.endsWith("_wood") || path.endsWith("_hyphae") || path.startsWith("stripped_"))) cost += 1000;
             if (cost < bestCost) { bestCost = cost; best = it; }
         }
         return best;

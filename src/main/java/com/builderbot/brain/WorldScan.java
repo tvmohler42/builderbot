@@ -94,8 +94,15 @@ public class WorldScan {
     // ---------------------------------------------------------------- natural resources
 
     /** Only mine blocks that are clearly part of nature, so the bot never eats your house. */
+    /** Bark blocks (jungle wood, crimson hyphae) and stripped logs never grow on trees: they're always someone's build. */
+    public static boolean madeWood(BlockState st) {
+        String path = net.minecraftforge.registries.ForgeRegistries.BLOCKS.getKey(st.getBlock()).getPath();
+        return path.startsWith("stripped_") || path.endsWith("_wood") || path.endsWith("_hyphae");
+    }
+
     public static boolean isNatural(BlockState st) {
         if (st.hasBlockEntity()) return false;
+        if (st.is(BlockTags.LOGS) && madeWood(st)) return false;
         if (st.is(BlockTags.LEAVES)) {
             return !(st.hasProperty(LeavesBlock.PERSISTENT) && st.getValue(LeavesBlock.PERSISTENT));
         }
@@ -197,6 +204,7 @@ public class WorldScan {
             for (net.minecraft.world.level.block.Block bl : net.minecraftforge.registries.ForgeRegistries.BLOCKS) {
                 BlockState st = bl.defaultBlockState();
                 if (!isNaturalTerrain(st) && !st.is(BlockTags.LOGS)) continue;
+                if (st.is(BlockTags.LOGS) && madeWood(st)) continue;
                 try {
                     if (drops(level, st, BlockPos.ZERO).contains(it)) s.add(bl);
                 } catch (Exception ignored) {
