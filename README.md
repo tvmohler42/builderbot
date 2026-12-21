@@ -274,10 +274,10 @@ loaded) and the nearest place to dig it up. Fetching, gathering and building tel
 
 ### Mech suit: ride inside it
 
-Stand next to it and say **"let me in"** (`/bot enter`). You're inside: WASD to walk, look up and hold forward to fly
+Stand next to it and type **`/bot suit mode`** (or say "let me in"). You're inside: WASD to walk, look up and hold forward to fly
 with its jetpack, sneak to get out (`/bot exit`). While you're in, the bot takes the hits for you like armor (no
-drowning, burning, falling or suffocating either). Say **"autopilot"** (`/bot pilot auto`) and it drives and does its
-jobs (or the survival plan) while you ride along and look around; **"let me drive"** (`/bot pilot me`) takes over.
+drowning, burning, falling or suffocating either). **`/bot auto`** and it drives and does its
+jobs (or the survival plan) while you ride along and look around; **`/bot manual`** gives you control back, and **`/bot suit mode off`** gets you out with the bot back to normal.
 Others see the bot, not you. In first person the suit isn't drawn so it doesn't block your view.
 
 ### Flying

@@ -879,7 +879,14 @@ public final class BotCommands {
                                 }))))
                 .then(Commands.literal("gear").then(Commands.argument("what", StringArgumentType.greedyString())
                         .executes(c -> withBot(c, (bot, p) -> bot.botBrain().start(new GearTask(StringArgumentType.getString(c, "what")), p)))))
-                .then(Commands.literal("suit").executes(c -> withBot(c, (bot, p) -> bot.botBrain().start(new SuitTask(), p))))
+                .then(Commands.literal("suit").executes(c -> withBot(c, (bot, p) -> bot.botBrain().start(new SuitTask(), p)))
+                        // mech suit: /bot suit mode, /bot suit mode off (plain /bot suit still brings your armor)
+                        .then(Commands.literal("mode").executes(c -> withBot(c, (bot, p) -> enter(bot, p)))
+                                .then(Commands.literal("on").executes(c -> withBot(c, (bot, p) -> enter(bot, p))))
+                                .then(Commands.literal("off").executes(c -> withBot(c, (bot, p) -> suitOff(bot, p)))))
+                        .then(Commands.literal("off").executes(c -> withBot(c, (bot, p) -> suitOff(bot, p)))))
+                .then(Commands.literal("auto").executes(c -> withBot(c, (bot, p) -> pilot(bot, p, false))))
+                .then(Commands.literal("manual").executes(c -> withBot(c, (bot, p) -> pilot(bot, p, true))))
                 .then(Commands.literal("armory")
                         .then(Commands.literal("add").executes(c -> withBot(c, (bot, p) -> {
                             BlockPos pos = lookedAt(p);
@@ -1165,6 +1172,15 @@ public final class BotCommands {
                 + "Say \"autopilot\" (or /bot pilot auto) and I'll drive and do my jobs while you ride along.");
     }
 
+    /** Out of the suit and back to normal: it's a regular bot again, ready for orders. */
+    private static void suitOff(BuilderBotEntity bot, ServerPlayer p) {
+        BotBrain b = bot.botBrain();
+        if (p.getVehicle() == bot) p.stopRiding();
+        bot.setPiloted(false);
+        b.stop();
+        b.say("Suit mode off. I'm back to normal: tell me what you need.");
+    }
+
     private static void pilot(BuilderBotEntity bot, ServerPlayer p, boolean you) {
         BotBrain b = bot.botBrain();
         if (p.getVehicle() != bot) {
@@ -1407,7 +1423,7 @@ public final class BotCommands {
         brain.say(sb.toString().trim());
     }
 
-    private static final java.util.Set<String> INSTANT = java.util.Set.of("stop", "come", "tp", "status", "home", "show", "upgrades", "help", "guide", "continue", "leaveit", "remote", "progress", "takeme", "pointme", "job", "no", "enter", "exit", "pilot", "survival", "next", "follow", "bodyguard", "hold", "unfollow", "confirm", "recall", "stats", "history", "queue", "notes");
+    private static final java.util.Set<String> INSTANT = java.util.Set.of("stop", "come", "tp", "status", "home", "show", "upgrades", "help", "guide", "continue", "leaveit", "remote", "progress", "takeme", "pointme", "job", "no", "enter", "exit", "pilot", "auto", "manual", "survival", "next", "follow", "bodyguard", "hold", "unfollow", "confirm", "recall", "stats", "history", "queue", "notes");
 
     /**
      * Something you said (voice, chat or the phone), with the quick parser's guess: "cmd || what you said".

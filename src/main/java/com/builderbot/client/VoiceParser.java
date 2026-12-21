@@ -182,6 +182,9 @@ public final class VoiceParser {
         if (bare.matches("(no|nope|no thanks|cancel|cancel that|never mind|nevermind|don't|dont|not now)")) return Result.cmd("no");
         // survival companion mode
         // mech suit
+        if (has(low, "suit mode off", "suit off", "exit suit mode", "leave suit mode", "out of the suit", "stop suit mode")) return Result.cmd("suit mode off");
+        if (bare.equals("auto")) return Result.cmd("auto");
+        if (bare.equals("manual")) return Result.cmd("manual");
         if (has(low, "let me in", "get in", "let me inside", "i want to get in", "mech mode", "suit mode", "pilot mode", "i'll get in", "ill get in", "open up")) return Result.cmd("enter");
         if (has(low, "let me out", "get out", "i want out", "exit the bot")) return Result.cmd("exit");
         if (!has(low, "off", "stop", "disable") && has(low, "you drive", "take the wheel", "drive yourself", "autopilot", "auto pilot")) return Result.cmd("pilot auto");
