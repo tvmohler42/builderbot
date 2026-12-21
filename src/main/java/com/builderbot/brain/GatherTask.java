@@ -31,7 +31,7 @@ public class GatherTask extends Task {
             Boolean ok = takeChildResult();
             if (ok == null) return Status.RUNNING;
             waitingForTool = false;
-            if (!ok) return fail(b, "I need a better tool to mine " + BotBrain.name(item) + " (" + b.lastFailure + ")");
+            if (!ok) return fail(b, "I tried to get a tool for " + BotBrain.name(item) + " but couldn't: " + b.lastFailure);
         }
 
         if (current == null) {
@@ -74,7 +74,7 @@ public class GatherTask extends Task {
                 clearCurrent(b);
                 return Status.RUNNING;
             }
-            b.say("I need a " + BotBrain.name(tool) + " first.");
+            b.say("That needs a " + BotBrain.name(tool) + ", so I'm getting one first (from your chests, or I'll make it).");
             if (!b.push(new ObtainTask(tool, b.count(tool) + 1))) return fail(b, b.lastFailure);
             waitingForTool = true;
             return Status.RUNNING;

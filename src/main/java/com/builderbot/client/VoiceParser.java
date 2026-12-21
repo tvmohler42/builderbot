@@ -202,6 +202,11 @@ public final class VoiceParser {
             return Result.cmd("help");
         }
         if (has(t, "stop", "cancel", "never mind", "nevermind", "quit it")) return Result.cmd("stop");
+        Matcher pv = Pattern.compile("\\b(?:preview|show me where|show me how) (?:the |a |my )?(.+?)(?: would go| will go| goes)?$").matcher(t.trim());
+        if (pv.find() && !t.contains("problem")) return Result.cmd("preview \"" + pv.group(1).trim() + "\"");
+        if (has(t, "confirm", "build it", "looks good build", "go ahead and build")) return Result.cmd("confirm");
+        if (has(t, "rotate it", "turn it", "rotate the preview")) return Result.cmd("preview rotate");
+        if (has(t, "cancel the preview", "clear the preview", "never mind the preview")) return Result.cmd("preview cancel");
         Matcher fs = Pattern.compile("\\bmake (?:my |the )?([a-z0-9_]+?)(?: farm| machine)? (faster|slower|go faster|go slower|run faster|twice as fast|quicker)\\b").matcher(t);
         if (fs.find()) return Result.cmd((fs.group(2).contains("slow") ? "slower " : "faster ") + fs.group(1));
         Matcher adv = Pattern.compile("\\b(?:advise|advice|how can i improve|what's slowing|whats slowing|bottleneck)(?: on| for| in| down)?(?: my| the)? ([a-z0-9_]+)").matcher(t);

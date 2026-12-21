@@ -26,6 +26,11 @@ public final class ClientSetup {
     }
 
     @SubscribeEvent
+    public static void registerLayers(EntityRenderersEvent.RegisterLayerDefinitions event) {
+        event.registerLayerDefinition(RobotModel.LAYER, RobotModel::create);
+    }
+
+    @SubscribeEvent
     public static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerEntityRenderer(BuilderBotMod.BOT.get(), BotRenderer::new);
     }
@@ -34,14 +39,17 @@ public final class ClientSetup {
     public static class BotRenderer extends HumanoidMobRenderer<BuilderBotEntity, HumanoidModel<BuilderBotEntity>> {
         private static final ResourceLocation TEXTURE =
                 new ResourceLocation(BuilderBotMod.MODID, "textures/entity/builder_bot.png");
+        private static final java.util.Map<String, ResourceLocation> SKINS = new java.util.HashMap<>();
 
         public BotRenderer(EntityRendererProvider.Context ctx) {
-            super(ctx, new HumanoidModel<>(ctx.bakeLayer(ModelLayers.PLAYER)), 0.5F);
+            super(ctx, new RobotModel(ctx.bakeLayer(RobotModel.LAYER)), 0.5F);
         }
 
         @Override
         public ResourceLocation getTextureLocation(BuilderBotEntity entity) {
-            return TEXTURE;
+            String s = entity.getSkin();
+            if (s == null || s.isEmpty() || s.equals("classic")) return TEXTURE;
+            return SKINS.computeIfAbsent(s, k -> new ResourceLocation(BuilderBotMod.MODID, "textures/entity/robot_" + k + ".png"));
         }
     }
 

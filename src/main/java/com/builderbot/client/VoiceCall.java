@@ -296,9 +296,45 @@ public final class VoiceCall {
     }
 
     /** Read a line out loud with Minecraft's narrator voice. */
+    // Windows: the built-in speech engine (clearer than the narrator), kept running so replies start instantly
+    private static Process tts;
+    private static java.io.BufferedWriter ttsIn;
+    private static boolean useSapi = System.getProperty("os.name", "").toLowerCase().contains("win");
+
     public static void speak(String text) {
+        String line = text.replace('\n', ' ').replace('\r', ' ').trim();
+        if (line.isEmpty()) return;
+        if (useSapi) {
+            try {
+                synchronized (VoiceCall.class) {
+                    ensureTts();
+                    ttsIn.write(line);
+                    ttsIn.newLine();
+                    ttsIn.flush();
+                }
+                return;
+            } catch (Exception e) {
+                useSapi = false; // fall back to the narrator
+            }
+        }
         Minecraft.getInstance().execute(() ->
-                Minecraft.getInstance().getNarrator().sayNow(net.minecraft.network.chat.Component.literal(text)));
+                Minecraft.getInstance().getNarrator().sayNow(net.minecraft.network.chat.Component.literal(line)));
+    }
+
+    private static void ensureTts() throws java.io.IOException {
+        if (tts != null && tts.isAlive()) return;
+        String script = "Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+                + "$v = $s.GetInstalledVoices() | ForEach-Object { $_.VoiceInfo.Name } | Where-Object { $_ -match 'David|Mark|Guy|George' } | Select-Object -First 1; "
+                + "if ($v) { $s.SelectVoice($v) }; $s.Rate = 1; $s.Volume = 100; "
+                + "while (($l = [Console]::In.ReadLine()) -ne $null) { $s.Speak($l) }";
+        tts = new ProcessBuilder("powershell", "-NoProfile", "-NonInteractive", "-Command", script).redirectErrorStream(true).start();
+        ttsIn = new java.io.BufferedWriter(new java.io.OutputStreamWriter(tts.getOutputStream(), java.nio.charset.StandardCharsets.UTF_8));
+        Process p = tts;
+        Thread drain = new Thread(() -> {
+            try (java.io.InputStream in = p.getInputStream()) { in.transferTo(java.io.OutputStream.nullOutputStream()); } catch (Exception ignored) { }
+        }, "BuilderBot-TTS");
+        drain.setDaemon(true);
+        drain.start();
     }
 
     private VoiceCall() {}

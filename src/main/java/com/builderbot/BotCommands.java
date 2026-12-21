@@ -184,6 +184,38 @@ public final class BotCommands {
                     bot.heal(bot.getMaxHealth());
                     bot.botBrain().teleportHome();
                 })))
+                .then(Commands.literal("preview")
+                        .then(Commands.literal("cancel").executes(c -> withBot(c, (bot, p) -> { bot.botBrain().cancelPreview(); bot.botBrain().say("Preview cleared."); })))
+                        .then(Commands.literal("rotate").executes(c -> withBot(c, (bot, p) -> {
+                            if (LAST_PREVIEW.get(bot.getUUID()) == null) { bot.botBrain().say("Nothing to rotate. Say \"preview <name>\" first."); return; }
+                            String[] lp = LAST_PREVIEW.get(bot.getUUID());
+                            preview(bot, p, lp[0], (Integer.parseInt(lp[1]) + 90) % 360, true);
+                        })))
+                        .then(Commands.argument("name", StringArgumentType.string()).suggests(SCHEMATICS)
+                                .executes(c -> withBot(c, (bot, p) -> preview(bot, p, StringArgumentType.getString(c, "name"), 0, false)))
+                                .then(Commands.argument("rotation", IntegerArgumentType.integer(0, 270))
+                                        .executes(c -> withBot(c, (bot, p) -> preview(bot, p, StringArgumentType.getString(c, "name"), IntegerArgumentType.getInteger(c, "rotation"), false))))))
+                .then(Commands.literal("confirm").executes(c -> withBot(c, (bot, p) -> {
+                    if (!bot.botBrain().confirmPreview(p)) bot.botBrain().say("There's no preview to confirm. Say \"preview <name>\" first.");
+                })))
+                .then(Commands.literal("skin")
+                        .executes(c -> withBot(c, (bot, p) -> {
+                            StringBuilder sb = new StringBuilder("Skins: ");
+                            for (int i = 0; i < BuilderBotEntity.SKINS.length; i++) {
+                                String s = BuilderBotEntity.SKINS[i];
+                                sb.append(s).append(bot.skinUnlocked(s) ? "" : " (armor level " + BuilderBotEntity.SKIN_LEVEL[i] + ")").append(i < BuilderBotEntity.SKINS.length - 1 ? ", " : ". ");
+                            }
+                            bot.botBrain().say(sb + "I'm wearing " + bot.getSkin() + ". Say \"skin <name>\".");
+                        }))
+                        .then(Commands.argument("name", StringArgumentType.word())
+                                .suggests((ctx2, sb) -> SharedSuggestionProvider.suggest(BuilderBotEntity.SKINS, sb))
+                                .executes(c -> withBot(c, (bot, p) -> {
+                                    String s = StringArgumentType.getString(c, "name").toLowerCase();
+                                    if (java.util.Arrays.stream(BuilderBotEntity.SKINS).noneMatch(s::equals)) { bot.botBrain().say("I don't have a " + s + " skin."); return; }
+                                    if (!bot.skinUnlocked(s)) { bot.botBrain().say("That skin unlocks with a higher armor upgrade. Say \"upgrades\" to see how."); return; }
+                                    bot.setSkin(s);
+                                    bot.botBrain().say("How do I look?");
+                                }))))
                 .then(Commands.literal("faster").then(Commands.argument("name", StringArgumentType.word()).suggests(MACHINES)
                         .executes(c -> withBot(c, (bot, p) -> speed(bot, p, StringArgumentType.getString(c, "name"), 2.0)))))
                 .then(Commands.literal("slower").then(Commands.argument("name", StringArgumentType.word()).suggests(MACHINES)
@@ -1044,6 +1076,56 @@ public final class BotCommands {
         List<String> why = com.builderbot.brain.MachineDoctor.diagnose(p.serverLevel(), m, bot.botBrain());
         bot.botBrain().say(why.isEmpty() ? m.name() + " looks healthy. " + m.summary()
                 : "Things slowing " + m.name() + " down: " + String.join("; ", why) + ".");
+    }
+
+    private static final java.util.Map<java.util.UUID, String[]> LAST_PREVIEW = new java.util.HashMap<>();
+
+    /** Show a ghost of a schematic, a learned machine or a built-in design where you're looking; "confirm" builds it. */
+    private static void preview(BuilderBotEntity bot, ServerPlayer p, String name, int degrees, boolean keepSpot) {
+        BotBrain brain = bot.botBrain();
+        BlockPos at;
+        String[] last = LAST_PREVIEW.get(bot.getUUID());
+        if (keepSpot && last != null) at = BlockPos.of(Long.parseLong(last[2]));
+        else {
+            net.minecraft.world.phys.HitResult hit = p.pick(48, 0, false);
+            at = hit instanceof net.minecraft.world.phys.BlockHitResult bh && hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK
+                    ? bh.getBlockPos().above() : p.blockPosition().relative(p.getDirection(), 3);
+        }
+        Rotation rot = rotation(degrees);
+        List<BuildTask.Placement> pl;
+        net.minecraft.nbt.CompoundTag src = null;
+        String label;
+        LearnedMachine m = bot.getMachines().get(name.toLowerCase().replace(' ', '_'));
+        Path file = m == null ? Schematics.resolve(name, p.getGameProfile().getName()) : null;
+        String design = m == null && file == null ? com.builderbot.brain.Designs.match(name) : null;
+        try {
+            if (m != null) {
+                pl = Blueprints.copyAt(m, at, rot);
+                src = BotBrain.jobSource("copy", m.name(), at, rot, Mirror.NONE);
+                label = "a copy of " + m.name();
+            } else if (file != null) {
+                pl = Schematics.load(file, at, rot, Mirror.NONE);
+                src = BotBrain.jobSource("file", file.toString(), at, rot, Mirror.NONE);
+                label = file.getFileName().toString();
+            } else if (design != null) {
+                net.minecraft.core.Direction face = p.getDirection();
+                for (int k = 0; k < degrees / 90; k++) face = face.getClockWise();
+                pl = com.builderbot.brain.Designs.build(design, at.relative(face.getCounterClockWise(), 3), face);
+                label = design;
+            } else {
+                brain.say("I don't know a schematic, machine or design called " + name + ".");
+                return;
+            }
+        } catch (Exception e) {
+            brain.say("I couldn't read " + name + ": " + e.getMessage());
+            return;
+        }
+        LAST_PREVIEW.put(bot.getUUID(), new String[]{name, String.valueOf(degrees), String.valueOf(at.asLong())});
+        brain.setBoss(p.getUUID());
+        brain.setPreview(label, pl, src, p.getUUID());
+        long solid = pl.stream().filter(x -> !x.state().isAir()).count();
+        brain.say("Here's a preview of " + label + " (" + solid + " blocks, turned " + degrees + " degrees): the glowing box and green dots show where it goes. "
+                + "Say \"confirm\" to build it, \"rotate\" to turn it, or look somewhere else and preview again.");
     }
 
     private static void supply(BuilderBotEntity bot, ServerPlayer p, @org.jetbrains.annotations.Nullable String name) {

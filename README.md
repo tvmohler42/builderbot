@@ -258,6 +258,17 @@ loaded) and the nearest place to dig it up. Fetching, gathering and building tel
 
 
 
+
+### Looks, hologram preview, voice
+
+- **Robot model:** a robot body with an antenna and a glowing tip. **Skins:** classic, copper, iron (armor level 1),
+  gold (2), diamond (3) and netherite (5). `/bot skin` lists them, `/bot skin gold` puts one on. New ones are announced as you upgrade.
+- **Hologram preview:** "preview iron farm" (`/bot preview <schematic, machine or design> [rotation]`) shows a glowing box and
+  green dots where every block will go, for 2 minutes. Say "rotate" to turn it 90 degrees, "confirm" to build it, or
+  "cancel the preview".
+- **Voice:** on Windows, voice-call replies use the Windows speech engine (a clear male voice if one is installed), with
+  Minecraft's narrator as a fallback.
+
 ### Built-in designs, faster machines, factory advice, build check
 
 - **Designs it knows by heart** (no schematic needed): "build a house", "build a storage room", "build a super smelter",

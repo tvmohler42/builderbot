@@ -164,6 +164,69 @@ public class BotBrain {
         pendingDamage += blocks;
     }
 
+    // ------------------------------------------------------------------ hologram preview
+
+    private java.util.List<BuildTask.Placement> preview;
+    private String previewName;
+    private net.minecraft.nbt.CompoundTag previewSource;
+    private UUID previewer;
+    private long previewUntil;
+
+    /** Show a ghost of a build (glowing outline and dots where blocks will go) for 2 minutes, until "confirm". */
+    public void setPreview(String name, java.util.List<BuildTask.Placement> pl, @Nullable net.minecraft.nbt.CompoundTag source, UUID who) {
+        preview = pl;
+        previewName = name;
+        previewSource = source;
+        previewer = who;
+        previewUntil = level().getGameTime() + 2400;
+    }
+
+    public boolean confirmPreview(ServerPlayer p) {
+        if (preview == null) return false;
+        BuildTask bt = new BuildTask(previewName, preview, this);
+        if (previewSource != null) bt.withSource(previewSource);
+        BlockPos mn = preview.stream().map(BuildTask.Placement::pos).reduce((a, c) -> new BlockPos(Math.min(a.getX(), c.getX()), Math.min(a.getY(), c.getY()), Math.min(a.getZ(), c.getZ()))).orElse(bot.blockPosition());
+        BlockPos mx = preview.stream().map(BuildTask.Placement::pos).reduce((a, c) -> new BlockPos(Math.max(a.getX(), c.getX()), Math.max(a.getY(), c.getY()), Math.max(a.getZ(), c.getZ()))).orElse(bot.blockPosition());
+        preview = null;
+        start(bt, p);
+        setBuildArea(mn, mx);
+        say("Building " + previewName + ". " + bt.materialReport(this));
+        return true;
+    }
+
+    public void cancelPreview() { preview = null; }
+
+    private void showPreview() {
+        if (preview == null) return;
+        if (level().getGameTime() > previewUntil) { preview = null; return; }
+        ServerPlayer p = previewer == null ? null : level().getServer().getPlayerList().getPlayer(previewer);
+        if (p == null || p.level() != level()) return;
+        int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
+        java.util.List<BuildTask.Placement> solid = new java.util.ArrayList<>();
+        for (BuildTask.Placement pl : preview) {
+            if (pl.state().isAir()) continue;
+            solid.add(pl);
+            BlockPos q = pl.pos();
+            minX = Math.min(minX, q.getX()); minY = Math.min(minY, q.getY()); minZ = Math.min(minZ, q.getZ());
+            maxX = Math.max(maxX, q.getX()); maxY = Math.max(maxY, q.getY()); maxZ = Math.max(maxZ, q.getZ());
+        }
+        if (solid.isEmpty()) return;
+        // outline: the 12 edges of the box
+        int sent = 0;
+        double x0 = minX, y0 = minY, z0 = minZ, x1 = maxX + 1, y1 = maxY + 1, z1 = maxZ + 1;
+        double[][] corners = {{x0, y0, z0}, {x1, y0, z0}, {x0, y1, z0}, {x0, y0, z1}};
+        for (double x = x0; x <= x1 && sent < 600; x += 1) for (double[] e : new double[][]{{y0, z0}, {y1, z0}, {y0, z1}, {y1, z1}}) { level().sendParticles(p, net.minecraft.core.particles.ParticleTypes.END_ROD, true, x, e[0], e[1], 1, 0, 0, 0, 0); sent++; }
+        for (double y = y0; y <= y1 && sent < 1200; y += 1) for (double[] e : new double[][]{{x0, z0}, {x1, z0}, {x0, z1}, {x1, z1}}) { level().sendParticles(p, net.minecraft.core.particles.ParticleTypes.END_ROD, true, e[0], y, e[1], 1, 0, 0, 0, 0); sent++; }
+        for (double z = z0; z <= z1 && sent < 1800; z += 1) for (double[] e : new double[][]{{x0, y0}, {x1, y0}, {x0, y1}, {x1, y1}}) { level().sendParticles(p, net.minecraft.core.particles.ParticleTypes.END_ROD, true, e[0], e[1], z, 1, 0, 0, 0, 0); sent++; }
+        // ghost blocks: a green dot where each block goes (a rotating sample for big builds)
+        net.minecraft.core.particles.DustParticleOptions green = new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(0.3F, 1.0F, 0.5F), 1.2F);
+        int step = Math.max(1, solid.size() / 500), off = (int) (level().getGameTime() / 10 % step);
+        for (int i = off; i < solid.size(); i += step) {
+            BlockPos q = solid.get(i).pos();
+            level().sendParticles(p, green, true, q.getX() + 0.5, q.getY() + 0.5, q.getZ() + 0.5, 1, 0, 0, 0, 0);
+        }
+    }
+
     // ------------------------------------------------------------------ progress bar
 
     private net.minecraft.server.level.ServerBossEvent bar;
@@ -383,7 +446,7 @@ public class BotBrain {
     }
 
     public void tick() {
-        if (bot.tickCount % 10 == 0) updateBar();
+        if (bot.tickCount % 10 == 0) { updateBar(); showPreview(); }
         if (pendingJobs != null) restoreJobs();
         if (combatTick()) return; // fighting first, then back to work
         if (bot.tickCount % 10 == 0) pickUpItems(new AABB(bot.blockPosition()).inflate(1.5), null);

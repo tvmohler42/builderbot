@@ -120,6 +120,27 @@ public class BuilderBotEntity extends PathfinderMob {
     public static final int MAX_LEVEL = 5;
 
     private int armorLevel, strengthLevel;
+
+    // ---- looks: which robot skin it wears (synced to players so they see it)
+    private static final net.minecraft.network.syncher.EntityDataAccessor<String> SKIN =
+            net.minecraft.network.syncher.SynchedEntityData.defineId(BuilderBotEntity.class, net.minecraft.network.syncher.EntityDataSerializers.STRING);
+    /** Skins and the armor level that unlocks each. */
+    public static final String[] SKINS = {"classic", "copper", "iron", "gold", "diamond", "netherite"};
+    public static final int[] SKIN_LEVEL = {0, 0, 1, 2, 3, 5};
+
+    @Override
+    protected void defineSynchedData() {
+        super.defineSynchedData();
+        this.entityData.define(SKIN, "classic");
+    }
+
+    public String getSkin() { return this.entityData.get(SKIN); }
+    public void setSkin(String s) { this.entityData.set(SKIN, s); }
+
+    public boolean skinUnlocked(String s) {
+        for (int i = 0; i < SKINS.length; i++) if (SKINS[i].equals(s)) return armorLevel >= SKIN_LEVEL[i];
+        return false;
+    }
     public int getArmorLevel() { return armorLevel; }
     public int getStrengthLevel() { return strengthLevel; }
 
@@ -151,7 +172,12 @@ public class BuilderBotEntity extends PathfinderMob {
         if (armor ? armorLevel >= MAX_LEVEL : strengthLevel >= MAX_LEVEL) return -1;
         if (armor) armorLevel++; else strengthLevel++;
         applyStats();
-        if (armor) setHealth(getMaxHealth());
+        if (armor) {
+            setHealth(getMaxHealth());
+            for (int i = 0; i < SKINS.length; i++) if (SKIN_LEVEL[i] == armorLevel && armorLevel > 0) {
+                botBrain.say("New look unlocked: the " + SKINS[i] + " skin! Say \"skin " + SKINS[i] + "\" to wear it.");
+            }
+        }
         level().playSound(null, blockPosition(), net.minecraft.sounds.SoundEvents.ANVIL_USE, net.minecraft.sounds.SoundSource.NEUTRAL, 0.8F, 1.2F);
         if (level() instanceof net.minecraft.server.level.ServerLevel sl) {
             sl.sendParticles(net.minecraft.core.particles.ParticleTypes.HAPPY_VILLAGER, getX(), getY() + 1, getZ(), 20, 0.4, 0.6, 0.4, 0.0);
@@ -578,6 +604,7 @@ public class BuilderBotEntity extends PathfinderMob {
         tag.put("Stats", st);
         tag.putString("BiggestBuild", biggestBuild);
         tag.putString("Personality", personality);
+        tag.putString("Skin", getSkin());
         ListTag repairList = new ListTag();
         repairs.forEach((rp, rs) -> {
             CompoundTag r = new CompoundTag();
@@ -649,6 +676,7 @@ public class BuilderBotEntity extends PathfinderMob {
         for (String k : st.getAllKeys()) stats.put(k, st.getLong(k));
         biggestBuild = tag.getString("BiggestBuild");
         if (tag.contains("Personality")) personality = tag.getString("Personality");
+        if (tag.contains("Skin")) setSkin(tag.getString("Skin"));
         repairs.clear();
         for (Tag t : tag.getList("Repairs", Tag.TAG_COMPOUND)) {
             CompoundTag r = (CompoundTag) t;
