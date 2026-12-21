@@ -100,6 +100,36 @@ public class BuildTask extends Task {
         return c != null && !c.who().equals(b.bot.getUUID()) && b.level().getGameTime() - c.time() < 1200;
     }
     private final Set<Item> skipped = new HashSet<>();
+    private final Set<String> badWoods = new HashSet<>();
+    private final Set<Item> swapTried = new HashSet<>();
+
+    /**
+     * Can't get this material here? Use an equivalent it can get (another wood, another color...) for every block of
+     * it in the build, instead of leaving holes. Returns true if it swapped.
+     */
+    private boolean trySwap(BotBrain b, Item it) {
+        if (!(it instanceof net.minecraft.world.item.BlockItem bi) || !swapTried.add(it)) return false;
+        net.minecraft.world.level.block.Block from = bi.getBlock();
+        net.minecraft.world.level.block.Block to = Substitutes.find(b, from, badWoods);
+        if (to == null) return false;
+        String fromWood = Substitutes.woodOf(from), toWood = Substitutes.woodOf(to);
+        int n = 0;
+        for (int i = 0; i < order.size(); i++) {
+            Placement p = order.get(i);
+            net.minecraft.world.level.block.Block pb = p.state().getBlock();
+            net.minecraft.world.level.block.Block nb = null;
+            if (pb == from) nb = to;
+            else if (fromWood != null && toWood != null && fromWood.equals(Substitutes.woodOf(pb))) nb = Substitutes.inWood(pb, toWood); // keep it all one wood
+            if (nb == null) continue;
+            order.set(i, new Placement(p.pos(), Substitutes.copyState(p.state(), nb), p.nbt()));
+            n++;
+        }
+        if (n == 0) return false;
+        b.say(fromWood != null && toWood != null
+                ? "No " + fromWood.replace('_', ' ') + " wood around here, so I'm using " + toWood.replace('_', ' ') + " for the wooden parts."
+                : "I can't get " + BotBrain.name(it) + " here, so I'm using " + to.getName().getString() + " instead.");
+        return true;
+    }
 
     private int phase = 0; // 0 = materials, 1 = place
     private int idx = 0;
@@ -142,8 +172,10 @@ public class BuildTask extends Task {
     private Status materials(BotBrain b) {
         Boolean ok = takeChildResult();
         if (ok != null && !ok && obtaining != null) {
-            skipped.add(obtaining);
-            b.say("Skipping " + BotBrain.name(obtaining) + " blocks: " + b.lastFailure);
+            if (!trySwap(b, obtaining)) {
+                skipped.add(obtaining);
+                b.say("Skipping " + BotBrain.name(obtaining) + " blocks: " + b.lastFailure);
+            }
         }
         obtaining = null;
 
@@ -157,6 +189,8 @@ public class BuildTask extends Task {
                             .map(x -> x.getValue() + " " + BotBrain.name(x.getKey())).collect(Collectors.joining(", "))
                             + (bill.size() > 4 ? ", ..." : "") + " for the first part, then I'll fetch the rest as I go.");
                 }
+                // no way to get it here at all? swap in something equivalent first (no waiting on the AI)
+                if (!b.bot.isCreativeMode() && Planner.costOf(b, e.getKey()) >= Planner.INF && trySwap(b, e.getKey())) return Status.RUNNING;
                 obtaining = e.getKey();
                 if (!b.push(new ObtainTask(e.getKey(), e.getValue()))) { skipped.add(e.getKey()); obtaining = null; }
                 return Status.RUNNING;

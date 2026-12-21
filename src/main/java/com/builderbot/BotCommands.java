@@ -284,6 +284,11 @@ public final class BotCommands {
                         .executes(c -> withBot(c, (bot, p) -> survivalStatus(bot, p)))
                         .then(Commands.literal("on").executes(c -> withBot(c, (bot, p) -> survivalOn(bot, p, true))))
                         .then(Commands.literal("off").executes(c -> withBot(c, (bot, p) -> survivalOn(bot, p, false)))))
+                .then(Commands.literal("pick").then(Commands.argument("n", IntegerArgumentType.integer(1, 9))
+                        .executes(c -> withBot(c, (bot, p) -> {
+                            if (!bot.survival().choose(bot.botBrain(), p, IntegerArgumentType.getInteger(c, "n")))
+                                bot.botBrain().say("Say \"what should I do next\" first, then pick a number.");
+                        }))))
                 .then(Commands.literal("next").executes(c -> withBot(c, (bot, p) -> com.builderbot.brain.Survival.advise(bot.botBrain(), p))))
                 .then(Commands.literal("follow").executes(c -> withBot(c, (bot, p) -> stance(bot, p, com.builderbot.brain.Survival.Stance.FOLLOW))))
                 .then(Commands.literal("bodyguard").executes(c -> withBot(c, (bot, p) -> stance(bot, p, com.builderbot.brain.Survival.Stance.GUARD))))
@@ -1423,7 +1428,7 @@ public final class BotCommands {
         brain.say(sb.toString().trim());
     }
 
-    private static final java.util.Set<String> INSTANT = java.util.Set.of("stop", "come", "tp", "status", "home", "show", "upgrades", "help", "guide", "continue", "leaveit", "remote", "progress", "takeme", "pointme", "job", "no", "enter", "exit", "pilot", "auto", "manual", "survival", "next", "follow", "bodyguard", "hold", "unfollow", "confirm", "recall", "stats", "history", "queue", "notes");
+    private static final java.util.Set<String> INSTANT = java.util.Set.of("stop", "come", "tp", "status", "home", "show", "upgrades", "help", "guide", "continue", "leaveit", "remote", "progress", "takeme", "pointme", "job", "no", "enter", "exit", "pilot", "auto", "manual", "pick", "survival", "next", "follow", "bodyguard", "hold", "unfollow", "confirm", "recall", "stats", "history", "queue", "notes");
 
     /**
      * Something you said (voice, chat or the phone), with the quick parser's guess: "cmd || what you said".

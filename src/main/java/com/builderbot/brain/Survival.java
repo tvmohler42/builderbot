@@ -177,10 +177,31 @@ public final class Survival {
         return out;
     }
 
+    private List<Step> lastAdvice = List.of();
+    private long lastAdviceTime;
+
+    /** "1", "2", "3": do that suggestion from the last "what should I do next". */
+    public boolean choose(BotBrain b, ServerPlayer p, int n) {
+        if (lastAdvice.isEmpty() || b.level().getGameTime() - lastAdviceTime > 6000 || n < 1 || n > lastAdvice.size()) return false;
+        Step x = lastAdvice.get(n - 1);
+        switch (x.key()) {
+            case "shelter" -> offerShelter(b, p, false);
+            case "base" -> offerBase(b, p);
+            default -> {
+                if (x.job() == null) { b.say(x.advice()); return true; }
+                run(b, p, x);
+            }
+        }
+        return true;
+    }
+
     /** "What should I do next?" - the top three, with how the bot can help. */
     public static void advise(BotBrain b, ServerPlayer p) {
         Situation s = assess(b, p);
         List<Step> st = steps(b, p, s);
+        Survival sv = b.bot.survival();
+        sv.lastAdvice = new ArrayList<>(st.subList(0, Math.min(3, st.size())));
+        sv.lastAdviceTime = b.level().getGameTime();
         if (st.isEmpty()) {
             b.say("You're in good shape: tools, armor, food, a bed and a base. Time to build something big - try a Create machine or a farm.");
             return;
@@ -192,7 +213,8 @@ public final class Survival {
             sb.append("\n").append(n).append(". ").append(x.advice());
             if (!x.say().isEmpty()) sb.append(" (I can ").append(x.say()).append(")");
         }
-        if (!b.bot.survival().on) sb.append("\nSay \"help me survive\" and I'll take care of these with you.");
+        sb.append("\nSay 1, 2 or 3 and I'll do that one.");
+        if (!b.bot.survival().on) sb.append(" Or say \"help me survive\" and I'll take care of these with you.");
         b.say(sb.toString());
     }
 

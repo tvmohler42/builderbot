@@ -246,6 +246,13 @@ public final class Planner {
     }
 
     /** Why an item can't be had: follows the first ingredient it can't get, a few levels down. */
+    /** Rough effort to get one of these here (0 = have it), or INF if there's no way right now. */
+    public static double costOf(BotBrain b, Item item) {
+        Ctx ctx = new Ctx(b);
+        if (ctx.stock(item) > 0) return 0;
+        return ctx.cost(item, 1, new HashSet<>(b.itemsBeingObtained()));
+    }
+
     public static String whyNot(BotBrain b, Item item) {
         Ctx ctx = new Ctx(b);
         StringBuilder sb = new StringBuilder();

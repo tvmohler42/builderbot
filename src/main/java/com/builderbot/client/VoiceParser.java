@@ -181,6 +181,10 @@ public final class VoiceParser {
         if (bare.matches("(yes|yeah|yep|sure|ok|okay|do it|go ahead|start|start it|yes do it|yes please|go for it)")) return Result.cmd("confirm");
         if (bare.matches("(no|nope|no thanks|cancel|cancel that|never mind|nevermind|don't|dont|not now)")) return Result.cmd("no");
         // survival companion mode
+        // picking a numbered suggestion: "1", "number two", "option 3", "the first one"
+        java.util.Map<String, String> nums = java.util.Map.of("1", "1", "one", "1", "first", "1", "2", "2", "two", "2", "second", "2", "3", "3", "three", "3", "third", "3");
+        String pickWord = bare.replaceAll("^(number|option|pick|do|the|choose) ", "").replaceAll(" one$", "").trim();
+        if (nums.containsKey(pickWord) && bare.split(" ").length <= 3) return Result.cmd("pick " + nums.get(pickWord));
         // mech suit
         if (has(low, "suit mode off", "suit off", "exit suit mode", "leave suit mode", "out of the suit", "stop suit mode")) return Result.cmd("suit mode off");
         if (bare.equals("auto")) return Result.cmd("auto");

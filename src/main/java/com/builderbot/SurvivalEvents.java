@@ -21,6 +21,18 @@ public class SurvivalEvents {
     public static void onChat(net.minecraftforge.event.ServerChatEvent event) {
         String msg = event.getRawText().toLowerCase().replaceAll("[^a-z ]", "").trim();
         boolean yes = YES.contains(msg), no = NO.contains(msg);
+        String digits = event.getRawText().trim();
+        if (digits.matches("[1-9]")) { // picking one of its numbered suggestions
+            ServerPlayer p0 = event.getPlayer();
+            int n = Integer.parseInt(digits);
+            p0.getServer().execute(() -> {
+                List<BuilderBotEntity> all;
+                synchronized (BuilderBotEntity.LOADED) { all = new ArrayList<>(BuilderBotEntity.LOADED); }
+                for (BuilderBotEntity bot : all)
+                    if (bot.isAlive() && bot.canControl(p0) && bot.survival().choose(bot.botBrain(), p0, n)) return;
+            });
+            return;
+        }
         if (!yes && !no) return;
         ServerPlayer p = event.getPlayer();
         p.getServer().execute(() -> { // after the chat line shows

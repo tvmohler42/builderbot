@@ -272,6 +272,16 @@ loaded) and the nearest place to dig it up. Fetching, gathering and building tel
 
 
 
+
+### Smarter building materials
+
+If a build or design calls for something it can't get where you are (oak in a jungle, spruce in a desert, a wool color
+with no dye), it swaps in the nearest equivalent it *can* get instead of leaving holes: the same blocks in another wood
+(keeping the whole build one wood), or another block of the same family (wool, terracotta, glass, stone bricks...),
+with the same shapes and facings. It tells you what it swapped.
+
+**Pick by number:** after "what should I do next", type `1`, `2` or `3` in chat (or `/bot pick 2`) to do that one.
+
 ### Mech suit: ride inside it
 
 Stand next to it and type **`/bot suit mode`** (or say "let me in"). You're inside: WASD to walk, look up and hold forward to fly
