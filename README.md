@@ -265,6 +265,15 @@ loaded) and the nearest place to dig it up. Fetching, gathering and building tel
 
 
 
+
+### One remote for all your bots
+
+- Right-click more bots with the same remote to add them. Sneak + right-click a bot to unlink it.
+- On the remote's screen, the mode button switches between **All bots** (every order goes to every linked bot) and
+  **Only <name>** (one at a time). **Next bot** steps through them.
+- Commands: `/bot remote` (list), `/bot remote all`, `/bot remote one [name]`, `/bot remote next`, `/bot remote unlink <name>`.
+  Voice: "all bots", "just you", "next bot".
+
 ### It protects you, even mid-job
 
 If a mob attacks you, targets you, or a creeper sneaks up on you anywhere in the same dimension, the bot drops what it's doing

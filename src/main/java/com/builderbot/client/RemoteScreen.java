@@ -15,13 +15,13 @@ import java.util.UUID;
 
 /** The Bot Remote "phone": quick buttons, an item box, a type-anything box, a Call button, and the bot's messages. */
 public class RemoteScreen extends Screen {
-    private static final int W = 220, H = 268, LOG_H = 70;
+    private static final int W = 220, H = 292, LOG_H = 70;
     private static final LinkedList<String> LOG = new LinkedList<>();
 
     private final UUID target;
     private int left, top;
     private EditBox itemBox, countBox, sayBox;
-    private Button callButton;
+    private Button callButton, modeButton;
 
     public RemoteScreen(@Nullable UUID target) {
         super(Component.literal("Builder Bot"));
@@ -72,6 +72,10 @@ public class RemoteScreen extends Screen {
         y += 24;
 
         callButton = addRenderableWidget(Button.builder(callLabel(), b -> toggleCall()).bounds(left, y, W, 20).build());
+        y += 24;
+        // group remotes: all linked bots at once, or one at a time
+        modeButton = addRenderableWidget(Button.builder(modeLabel(), b -> send("remote toggle")).bounds(left, y, W - 64, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Next bot"), b -> send("remote next")).bounds(left + W - 60, y, 60, 20).build());
     }
 
     private void row(int y, int bw, String l1, String c1, String l2, String c2, String l3, String c3) {
@@ -109,13 +113,22 @@ public class RemoteScreen extends Screen {
                 "collect", "sort", "build", "get", "mine", "craft", "come", "stop", "status", "sethome", "home", "check", "name",
                 "copy", "rebuild", "improve", "undo", "ranch", "cropfarm", "tend", "fields", "food", "autofood", "suit", "armory",
                 "gear", "chest", "area", "give", "feed", "equip", "trust", "untrust", "trusted", "move", "fill", "help", "guide",
-                "protect", "unprotect", "protections", "guard", "schematics").contains(first);
+                "protect", "unprotect", "protections", "guard", "schematics", "remote").contains(first);
     }
 
     private void toggleCall() {
         if (VoiceCall.isActive()) VoiceCall.stop();
         else VoiceCall.start(target);
         callButton.setMessage(callLabel());
+        if (modeButton != null) modeButton.setMessage(modeLabel());
+    }
+
+    private static Component modeLabel() {
+        net.minecraft.world.entity.player.Player p = net.minecraft.client.Minecraft.getInstance().player;
+        net.minecraft.world.item.ItemStack r = p == null ? net.minecraft.world.item.ItemStack.EMPTY : com.builderbot.BotRemoteItem.findRemote(p, null);
+        if (r.isEmpty()) return Component.literal("Bots: -");
+        int n = com.builderbot.BotRemoteItem.bots(r).size();
+        return Component.literal(n < 2 ? "Bot: " + com.builderbot.BotRemoteItem.modeText(r) + " (link more)" : "Control: " + com.builderbot.BotRemoteItem.modeText(r));
     }
 
     private static Component callLabel() {

@@ -417,9 +417,27 @@ public class BuilderBotEntity extends PathfinderMob {
         // Remote: link it to this bot
         if (held.is(BuilderBotMod.REMOTE.get())) {
             if (!client) {
-                BotRemoteItem.link(held, this);
+                String me = getName().getString();
+                java.util.Map<UUID, String> already = BotRemoteItem.bots(held);
+                if (player.isShiftKeyDown()) {
+                    if (BotRemoteItem.unlink(held, getUUID()))
+                        player.sendSystemMessage(Component.literal("[Remote] Unlinked " + me + ". " + (already.size() - 1) + " bot(s) left on this remote."));
+                    else player.sendSystemMessage(Component.literal("[Remote] " + me + " isn't linked to this remote."));
+                    return InteractionResult.SUCCESS;
+                }
                 if (owner == null) owner = player.getUUID();
-                player.sendSystemMessage(Component.literal("[Builder Bot] Remote linked to me."));
+                if (already.containsKey(getUUID())) {
+                    BotRemoteItem.link(held, this);
+                    BotRemoteItem.setAll(held, false);
+                    player.sendSystemMessage(Component.literal("[Remote] Now controlling only " + me + "."
+                            + (already.size() > 1 ? " Open the remote and press the mode button to control all " + already.size() + " again." : "")));
+                } else {
+                    BotRemoteItem.link(held, this);
+                    int n = BotRemoteItem.bots(held).size();
+                    player.sendSystemMessage(Component.literal(n == 1 ? "[Builder Bot] Remote linked to me."
+                            : "[Remote] Linked " + me + " too. This remote has " + n + " bots: " + String.join(", ", BotRemoteItem.bots(held).values())
+                            + ". Open it and press the mode button to switch between all of them and one at a time."));
+                }
             }
             return InteractionResult.sidedSuccess(client);
         }

@@ -29,10 +29,96 @@ public class BotRemoteItem extends Item {
         super(props.stacksTo(1));
     }
 
+    /** Link a bot to this remote (adds it to the remote's group) and make it the one in charge of one-at-a-time mode. */
     public static void link(ItemStack remote, BuilderBotEntity bot) {
         CompoundTag tag = remote.getOrCreateTag();
         tag.putUUID("Bot", bot.getUUID());
         tag.putString("BotName", bot.getName().getString());
+        net.minecraft.nbt.ListTag list = rawList(remote);
+        boolean found = false;
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag e = list.getCompound(i);
+            if (e.getUUID("Id").equals(bot.getUUID())) { e.putString("Name", bot.getName().getString()); found = true; }
+        }
+        if (!found) {
+            CompoundTag e = new CompoundTag();
+            e.putUUID("Id", bot.getUUID());
+            e.putString("Name", bot.getName().getString());
+            list.add(e);
+        }
+        tag.put("Bots", list);
+    }
+
+    private static net.minecraft.nbt.ListTag rawList(ItemStack remote) {
+        CompoundTag tag = remote.getOrCreateTag();
+        net.minecraft.nbt.ListTag list = tag.getList("Bots", net.minecraft.nbt.Tag.TAG_COMPOUND);
+        if (list.isEmpty() && tag.hasUUID("Bot")) { // remotes from before groups
+            CompoundTag e = new CompoundTag();
+            e.putUUID("Id", tag.getUUID("Bot"));
+            e.putString("Name", tag.getString("BotName"));
+            list.add(e);
+        }
+        return list;
+    }
+
+    /** Every bot linked to this remote, in the order they were linked (id -> name). */
+    public static java.util.LinkedHashMap<UUID, String> bots(ItemStack remote) {
+        java.util.LinkedHashMap<UUID, String> out = new java.util.LinkedHashMap<>();
+        if (remote.getTag() == null) return out;
+        net.minecraft.nbt.ListTag list = rawList(remote);
+        for (int i = 0; i < list.size(); i++) out.put(list.getCompound(i).getUUID("Id"), list.getCompound(i).getString("Name"));
+        return out;
+    }
+
+    public static boolean isAll(ItemStack remote) {
+        return remote.getTag() != null && remote.getTag().getBoolean("All") && bots(remote).size() > 1;
+    }
+
+    public static void setAll(ItemStack remote, boolean all) { remote.getOrCreateTag().putBoolean("All", all); }
+
+    public static void setActive(ItemStack remote, UUID id) {
+        String n = bots(remote).get(id);
+        if (n == null) return;
+        remote.getOrCreateTag().putUUID("Bot", id);
+        remote.getOrCreateTag().putString("BotName", n);
+    }
+
+    /** Unlink a bot. Returns false if it wasn't linked. */
+    public static boolean unlink(ItemStack remote, UUID id) {
+        net.minecraft.nbt.ListTag list = rawList(remote);
+        boolean removed = list.removeIf(t -> ((CompoundTag) t).getUUID("Id").equals(id));
+        CompoundTag tag = remote.getOrCreateTag();
+        tag.put("Bots", list);
+        if (id.equals(linked(remote))) {
+            tag.remove("Bot");
+            tag.remove("BotName");
+            if (!list.isEmpty()) { tag.putUUID("Bot", list.getCompound(0).getUUID("Id")); tag.putString("BotName", list.getCompound(0).getString("Name")); }
+        }
+        return removed;
+    }
+
+    /** The remote a player is using: one in their hands that controls this bot (or any remote in hand). */
+    public static ItemStack findRemote(Player p, @Nullable UUID hint) {
+        ItemStack fallback = ItemStack.EMPTY;
+        for (ItemStack s : new ItemStack[]{p.getMainHandItem(), p.getOffhandItem()}) {
+            if (!(s.getItem() instanceof BotRemoteItem)) continue;
+            if (hint == null || hint.equals(linked(s)) || bots(s).containsKey(hint)) return s;
+            if (fallback.isEmpty()) fallback = s;
+        }
+        if (hint != null) for (int i = 0; i < p.getInventory().getContainerSize(); i++) {
+            ItemStack s = p.getInventory().getItem(i);
+            if (s.getItem() instanceof BotRemoteItem && (hint.equals(linked(s)) || bots(s).containsKey(hint))) return s;
+        }
+        return fallback;
+    }
+
+    /** What the remote is set to, for its screen and tooltip. */
+    public static String modeText(ItemStack remote) {
+        java.util.Map<UUID, String> b = bots(remote);
+        if (b.isEmpty()) return "Not linked";
+        if (isAll(remote)) return "All bots (" + b.size() + ")";
+        String n = remote.getTag().getString("BotName");
+        return b.size() > 1 ? "Only " + n + " (1 of " + b.size() + ")" : n;
     }
 
     @Nullable
@@ -131,7 +217,12 @@ public class BotRemoteItem extends Item {
     public void appendHoverText(ItemStack stack, @Nullable Level level, List<Component> tooltip, TooltipFlag flag) {
         CompoundTag tag = stack.getTag();
         if (tag != null && tag.hasUUID("Bot")) {
-            tooltip.add(Component.literal("Linked to " + tag.getString("BotName")).withStyle(ChatFormatting.GREEN));
+            java.util.Map<UUID, String> b = bots(stack);
+            if (b.size() > 1) {
+                tooltip.add(Component.literal("Linked bots: " + String.join(", ", b.values())).withStyle(ChatFormatting.GREEN));
+                tooltip.add(Component.literal("Controls: " + modeText(stack)).withStyle(ChatFormatting.YELLOW));
+            } else tooltip.add(Component.literal("Linked to " + tag.getString("BotName")).withStyle(ChatFormatting.GREEN));
+            tooltip.add(Component.literal("Right-click another bot to add it, sneak + right-click a bot to unlink it").withStyle(ChatFormatting.DARK_GRAY));
         } else {
             tooltip.add(Component.literal("Not linked: right-click a Builder Bot with this").withStyle(ChatFormatting.GRAY));
         }

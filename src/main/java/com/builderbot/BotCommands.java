@@ -270,6 +270,16 @@ public final class BotCommands {
                 .then(Commands.literal("confirm").executes(c -> withBot(c, (bot, p) -> {
                     if (!bot.botBrain().confirmPreview(p)) bot.botBrain().say("There's no preview to confirm. Say \"preview <name>\" first.");
                 })))
+                .then(Commands.literal("remote")
+                        .executes(c -> remoteCmd(c, "list", null))
+                        .then(Commands.literal("all").executes(c -> remoteCmd(c, "all", null)))
+                        .then(Commands.literal("one").executes(c -> remoteCmd(c, "one", null))
+                                .then(Commands.argument("name", StringArgumentType.greedyString()).executes(c -> remoteCmd(c, "one", StringArgumentType.getString(c, "name")))))
+                        .then(Commands.literal("toggle").executes(c -> remoteCmd(c, "toggle", null)))
+                        .then(Commands.literal("next").executes(c -> remoteCmd(c, "next", null)))
+                        .then(Commands.literal("list").executes(c -> remoteCmd(c, "list", null)))
+                        .then(Commands.literal("unlink").then(Commands.argument("name", StringArgumentType.greedyString())
+                                .executes(c -> remoteCmd(c, "unlink", StringArgumentType.getString(c, "name"))))))
                 .then(Commands.literal("leaveit").executes(c -> withBot(c, (bot, p) -> {
                     int n = bot.botBrain().leaveIt();
                     bot.botBrain().say(n == 0 ? "There's nothing I was about to fix." : "OK, I'll leave " + (n == 1 ? "it" : "those " + n + " blocks") + " and updated my plans.");
@@ -1060,7 +1070,7 @@ public final class BotCommands {
         brain.say(sb.toString().trim());
     }
 
-    private static final java.util.Set<String> INSTANT = java.util.Set.of("stop", "come", "tp", "status", "home", "show", "upgrades", "help", "guide", "continue", "leaveit", "recall", "stats", "history", "queue", "notes");
+    private static final java.util.Set<String> INSTANT = java.util.Set.of("stop", "come", "tp", "status", "home", "show", "upgrades", "help", "guide", "continue", "leaveit", "remote", "recall", "stats", "history", "queue", "notes");
 
     /**
      * Something you said (voice, chat or the phone), with the quick parser's guess: "cmd || what you said".
@@ -1585,6 +1595,39 @@ public final class BotCommands {
                 : "Schematics: " + String.join(", ", l);
         c.getSource().sendSuccess(() -> Component.literal(msg), false);
         return l.size();
+    }
+
+    /** Group remotes: control all linked bots at once, or one at a time. */
+    private static int remoteCmd(com.mojang.brigadier.context.CommandContext<CommandSourceStack> c, String what, @Nullable String name) {
+        ServerPlayer p = c.getSource().getPlayer();
+        if (p == null) return 0;
+        ItemStack remote = BotRemoteItem.findRemote(p, REMOTE_TARGET.get());
+        if (remote.isEmpty()) { c.getSource().sendFailure(Component.literal("Hold your bot remote first.")); return 0; }
+        java.util.LinkedHashMap<UUID, String> bots = BotRemoteItem.bots(remote);
+        if (bots.isEmpty()) { c.getSource().sendFailure(Component.literal("This remote isn't linked yet: right-click your bots with it.")); return 0; }
+        UUID pick = null;
+        if (name != null) {
+            String n = name.trim().toLowerCase();
+            for (var e : bots.entrySet()) if (e.getValue().toLowerCase().equals(n)) pick = e.getKey();
+            if (pick == null) for (var e : bots.entrySet()) if (e.getValue().toLowerCase().startsWith(n)) { pick = e.getKey(); break; }
+            if (pick == null) { c.getSource().sendFailure(Component.literal("No bot called " + name + " on this remote. Linked: " + String.join(", ", bots.values()))); return 0; }
+        }
+        switch (what) {
+            case "all" -> BotRemoteItem.setAll(remote, true);
+            case "toggle" -> BotRemoteItem.setAll(remote, !BotRemoteItem.isAll(remote));
+            case "one" -> { BotRemoteItem.setAll(remote, false); if (pick != null) BotRemoteItem.setActive(remote, pick); }
+            case "next" -> {
+                java.util.List<UUID> ids = new java.util.ArrayList<>(bots.keySet());
+                int i = BotRemoteItem.isAll(remote) ? -1 : ids.indexOf(BotRemoteItem.linked(remote));
+                BotRemoteItem.setAll(remote, false);
+                BotRemoteItem.setActive(remote, ids.get((i + 1) % ids.size()));
+            }
+            case "unlink" -> { BotRemoteItem.unlink(remote, pick); c.getSource().sendSuccess(() -> Component.literal("[Remote] Unlinked " + name + "."), false); }
+            default -> {}
+        }
+        String msg = "[Remote] Linked: " + String.join(", ", BotRemoteItem.bots(remote).values()) + ". Controlling: " + BotRemoteItem.modeText(remote) + ".";
+        c.getSource().sendSuccess(() -> Component.literal(msg), false);
+        return 1;
     }
 
     // ------------------------------------------------------------------ helpers

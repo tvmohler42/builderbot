@@ -52,11 +52,21 @@ public final class BotNetwork {
             if (cmd.startsWith("/")) cmd = cmd.substring(1);
             if (cmd.startsWith("bot ")) cmd = cmd.substring(4);
             if (cmd.isEmpty() || cmd.length() > 200) return;
-            BotCommands.REMOTE_TARGET.set(target);
-            try {
-                player.getServer().getCommands().performPrefixedCommand(player.createCommandSourceStack(), "bot " + cmd);
-            } finally {
-                BotCommands.REMOTE_TARGET.remove();
+            // the phone may control a group of bots: in "all" mode every linked bot gets the order
+            java.util.List<UUID> to = new java.util.ArrayList<>();
+            net.minecraft.world.item.ItemStack remote = target == null ? net.minecraft.world.item.ItemStack.EMPTY : BotRemoteItem.findRemote(player, target);
+            String first = cmd.split(" ")[0].toLowerCase();
+            if (first.equals("hear")) { String[] w = cmd.substring(4).trim().split(" "); if (w.length > 0 && !w[0].equals("||")) first = w[0].toLowerCase(); }
+            boolean personal = first.equals("remote") || first.equals("name") || first.equals("area");
+            if (!remote.isEmpty() && BotRemoteItem.isAll(remote) && !personal) to.addAll(BotRemoteItem.bots(remote).keySet());
+            else to.add(remote.isEmpty() ? target : BotRemoteItem.linked(remote));
+            for (UUID t : to) {
+                BotCommands.REMOTE_TARGET.set(t);
+                try {
+                    player.getServer().getCommands().performPrefixedCommand(player.createCommandSourceStack(), "bot " + cmd);
+                } finally {
+                    BotCommands.REMOTE_TARGET.remove();
+                }
             }
         }
     }
