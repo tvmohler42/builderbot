@@ -234,7 +234,7 @@ public class BotBrain {
     }
 
     public boolean mayTeleport() {
-        return BotConfig.ALLOW_TELEPORT.get() && (!bot.survival().on || BotConfig.SURVIVAL_TELEPORT.get());
+        return BotConfig.ALLOW_TELEPORT.get(); // teleporting is always on (survival mode no longer turns it off)
     }
 
     // ------------------------------------------------------------------ asking first ("want me to ...?" / yes / no)

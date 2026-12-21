@@ -295,6 +295,9 @@ local; the AI brain gets a `minecraft_knowledge` tool and the current progress f
 - **Saving valuables:** when a recipe accepts several items it never spends diamonds, netherite, enchanted or rare
   things if something cheaper works, and material swaps never use them.
 - **Death recovery** now works in every mode: when you respawn it brings back what you dropped.
+- **Resource trips:** when something it needs doesn't exist anywhere nearby (no trees, no sheep, no sand, clay,
+  cactus, bamboo...), it finds the nearest biome that has it, teleports there, gathers it, and teleports back, then
+  carries on with the job. Teleporting is always allowed now (survival mode no longer turns it off).
 - **Rescue teleport:** even in survival mode (where it normally walks or flies), the moment you're in danger it
   teleports right next to you, between you and the threat. `rescueTeleport` in the survival config.
 

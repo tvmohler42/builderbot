@@ -139,7 +139,7 @@ public final class Survival {
 
         if (s.pick() < 1 || s.axe() < 1 || s.sword() < 1) {
             String miss = joinMissing(s.pick() < 1 ? "pickaxe" : null, s.axe() < 1 ? "axe" : null, s.sword() < 1 ? "sword" : null);
-            boolean wood = !noWood(b, p), stone = wood && !noStone(b, p);
+            boolean wood = b.mayTeleport() || !noWood(b, p), stone = wood && !noStone(b, p); // it can fetch wood from far away now
             if (!wood)
                 out.add(new Step("tools", 70, "You need tools, but I can't find any trees within about 100 blocks. "
                         + "Give me some logs and cobblestone, or move somewhere with trees, and I'll make them.", "", null, false, 10));
@@ -153,7 +153,7 @@ public final class Survival {
         if (!s.base() && build && !s.night())
             out.add(new Step("base", 60, "You don't have a base yet: a small house with a chest, crafting table, furnace and torches.",
                     "find a good spot for your starter base", null, true, 15));
-        if (!s.bed() && noWood(b, p))
+        if (!s.bed() && !b.mayTeleport() && noWood(b, p))
             out.add(new Step("bed", 50, "You have no bed, and a bed needs 3 wool and 3 planks: there are no trees near here for planks.", "", null, false, 15));
         else if (!s.bed())
             out.add(new Step("bed", 50, "You have no bed or spawn point: if you die you'll respawn far away.",

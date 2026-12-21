@@ -54,6 +54,13 @@ public class ObtainTask extends Task {
         if (phase == 2) {
             Boolean ok = takeChildResult();
             if (ok == null) return Status.RUNNING;
+            if (tripPending) { // back from a resource trip: plan again with what it brought
+                tripPending = false;
+                choices = null;
+                choiceIdx = 0;
+                phase = 1;
+                return Status.RUNNING;
+            }
             if (b.count(item) >= target) return Status.DONE;
             if (ok) {
                 if (++rounds > 4) return fail(b, "kept running short of " + BotBrain.name(item));
@@ -72,6 +79,15 @@ public class ObtainTask extends Task {
                         || c.how() == Planner.How.END_TRIP || c.how() == Planner.How.HUNT);
             }
             choiceIdx = 0;
+        }
+        // nothing around here has the raw material (no trees, no sheep, no sand)? go get it from where it is
+        if (choiceIdx >= choices.size() && !tripTried && b.mayTeleport() && !b.bot.isCreativeMode()) {
+            tripTried = true;
+            Item raw = Planner.rootMissing(b, item);
+            if (raw != null && FarTripTask.biomesFor(raw) != null) {
+                int amount = new net.minecraft.world.item.ItemStack(raw).is(net.minecraft.tags.ItemTags.LOGS) ? 32 : new net.minecraft.world.item.ItemStack(raw).is(net.minecraft.tags.ItemTags.WOOL) ? 6 : 16;
+                if (b.push(new FarTripTask(raw, amount))) { tripPending = true; phase = 2; return Status.RUNNING; }
+            }
         }
         if (choiceIdx >= choices.size() && allowAi && !aiTried && com.builderbot.ai.AiBrain.enabled() && b.boss() != null) {
             aiTried = true; // the planner is stuck: let the AI brain work out a way
@@ -124,7 +140,7 @@ public class ObtainTask extends Task {
         return null;
     }
 
-    private boolean allowAi = true, aiTried;
+    private boolean allowAi = true, aiTried, tripTried, tripPending;
 
     /** Don't ask the AI brain for help with this one (used for the AI's own shopping list, so it can't loop). */
     public ObtainTask noAi() { this.allowAi = false; return this; }

@@ -306,6 +306,44 @@ public final class Planner {
         return sb.toString();
     }
 
+    /** The raw material at the bottom of what's missing (White Bed -> planks -> Oak Log), or null. */
+    @Nullable
+    public static Item rootMissing(BotBrain b, Item item) {
+        Ctx ctx = new Ctx(b);
+        Item cur = item;
+        Set<Item> seen = new HashSet<>(b.itemsBeingObtained());
+        for (int depth = 0; depth < 6; depth++) {
+            seen.add(cur);
+            List<Option> os = options(b.level(), cur);
+            if (os.isEmpty()) return cur;
+            Item next = null;
+            int bestMissing = Integer.MAX_VALUE;
+            String outPath = BuiltInRegistries.ITEM.getKey(cur).getPath();
+            String suffix = outPath.contains("_") ? outPath.substring(outPath.lastIndexOf('_')) : outPath;
+            for (Option o : os) {
+                List<Item> missing = new ArrayList<>();
+                boolean recolor = false;
+                for (Ingredient ing : o.inputs()) {
+                    ItemStack[] c = ing.getItems();
+                    if (c.length == 0) continue;
+                    String ip = BuiltInRegistries.ITEM.getKey(c[0].getItem()).getPath();
+                    if (ip.endsWith(suffix) && !ip.equals(outPath)) recolor = true;
+                    double bestC = INF;
+                    Item pick = c[0].getItem();
+                    for (ItemStack x : c) { double cc = ctx.cost(x.getItem(), 1, new HashSet<>(seen)); if (cc < bestC) bestC = cc; }
+                    // for "any planks"/"any log", head for plain oak (the most common tree)
+                    for (ItemStack x : c) if (BuiltInRegistries.ITEM.getKey(x.getItem()).getPath().startsWith("oak_")) { pick = x.getItem(); break; }
+                    if (bestC >= INF) missing.add(pick);
+                }
+                int score = missing.size() * 10 + (recolor ? 100 : 0);
+                if (!missing.isEmpty() && score < bestMissing) { bestMissing = score; next = missing.get(0); }
+            }
+            if (next == null || seen.contains(next)) return cur;
+            cur = next;
+        }
+        return cur;
+    }
+
     /** Why a raw material can't be had here, in plain words. */
     private static String missingReason(BotBrain b, Item it) {
         String n = BotBrain.name(it);
