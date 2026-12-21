@@ -217,6 +217,14 @@ public final class VoiceParser {
             String what = tm.group(1).trim();
             return Result.cmd((low.contains("point me") ? "pointme " : "takeme ") + what);
         }
+        // recipes and the handbook
+        Matcher rc = Pattern.compile("\\b(?:how do (?:i|you) (?:make|craft)|how (?:to|can i) (?:make|craft)|recipe (?:for|of)|what's the recipe for|whats the recipe for|what is the recipe for) (?:an? |some |the )?(.+)").matcher(low);
+        if (rc.find()) return Result.cmd("recipe " + rc.group(1).trim());
+        if (has(low, "crafting table", "open crafting", "let me craft", "open your crafting")) return Result.cmd("crafting");
+        if (has(low, "tips off", "no more tips", "stop the tips", "stop tips")) return Result.cmd("tips off");
+        if (has(low, "tips on")) return Result.cmd("tips on");
+        Matcher tc = Pattern.compile("\\b(?:teach me(?: about| how to)?|tell me about|how do i|how do you|how to|how can i|tips (?:for|on|about)|what do you know about|explain) (.+)").matcher(low);
+        if (tc.find()) return Result.cmd("teach " + tc.group(1).trim());
         if (bare.matches("(help|help me|i need help|what can you do|what do you do|commands|how do i use you|how does this work|what can i say)")) return Result.cmd("help");
         if (low.matches(".*\\b(stop guarding|don't guard|dont guard|guard off|stop protecting)\\b.*")) return Result.cmd("guard off");
         if (low.matches(".*\\b(unprotect|remove (the )?protection)\\b.*")) return Result.cmd("unprotect");

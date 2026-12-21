@@ -35,6 +35,8 @@ public final class GuideBook {
             "§6§l6 Getting things§r\n§o\"get me 10 diamonds\"§r\n§o\"mine 20 iron\"§r\n§o\"make 32 andesite alloy\"§r\n§o\"get Steve 5 torches\"§r\n\nIt checks chests, then crafts, smelts, mines or hunts for it.",
             "§6§lAny mod's recipes§r\nIt knows every recipe in the pack, Create included, and makes the parts it needs first.\n\nCan't make it? It asks the AI brain (if set up).\n\n§o/bot mods§r lists mods.",
             "§6§lGear§r\n§o\"suit me up\"§r\n  best armor\n§o\"bring my diamond sword\"§r\n\nArmor chests:\n§o/bot armory add§r\n\nHand it an item: it gives it back and says what you can make.",
+            "§6§lRecipes§r\nIt knows every recipe in the pack.\n§o\"how do I make a piston\"§r\nshows it, with the 3x3 layout.\n§o/bot crafting§r\nopens its built-in crafting table.",
+            "§6§lIts handbook§r\n§o\"teach me enchanting\"§r\n§o\"how do I fight a blaze\"§r\n§o/bot handbook nether§r\n  a chapter as a book\nIt gives tips when they fit. §o\"tips off\"§r",
             "§6§l7 Finding things§r\n§o\"take me to diamonds\"§r\n§o\"take me to a village\"§r\n§o\"where can I find a desert\"§r\n§o\"help me find cows\"§r\n§o\"take me home\"§r",
             "§6§lHow it guides§r\nIt walks ahead and waits for you. A glowing trail points the way, and a light column marks the spot.\n\n§o\"point me to ...\"§r\n= trail only.",
             "§6§lWhere is it?§r\n§o/bot where <item>§r\nWhat it has, what's in your chests, where to dig.\n\n§o/bot places§r\nstructures it can find.\n§o/bot scout§r maps the area.",
@@ -90,6 +92,34 @@ public final class GuideBook {
         ListTag pages = new ListTag();
         for (String p : PAGES) pages.add(StringTag.valueOf(Component.Serializer.toJson(Component.literal(p))));
         tag.put("pages", pages);
+        return book;
+    }
+
+    /** One handbook chapter as a written book: a page per topic (long topics run over several pages). */
+    public static ItemStack handbook(String chapter, java.util.List<com.builderbot.brain.Knowledge.Entry> pages) {
+        ItemStack book = new ItemStack(Items.WRITTEN_BOOK);
+        CompoundTag tag = book.getOrCreateTag();
+        tag.putString("title", "Handbook: " + chapter);
+        tag.putString("author", "Builder Bot");
+        tag.putBoolean("resolved", true);
+        ListTag list = new ListTag();
+        list.add(StringTag.valueOf(Component.Serializer.toJson(Component.literal("§6§lBuilder Bot's\n§6§l" + chapter + " Handbook§r\n\n"
+                + String.join("\n", pages.stream().map(e -> "• " + e.title()).toList())))));
+        for (var e : pages) {
+            String text = e.text().replace("\n", "\n\n");
+            String head = "§6§l" + e.title() + "§r\n";
+            int limit = 210;
+            boolean first = true;
+            while (!text.isEmpty()) {
+                int cut = Math.min(text.length(), first ? limit - e.title().length() : limit);
+                if (cut < text.length()) { int sp = text.lastIndexOf(' ', cut); if (sp > cut / 2) cut = sp; }
+                String part = text.substring(0, cut).trim();
+                text = text.substring(cut).trim();
+                list.add(StringTag.valueOf(Component.Serializer.toJson(Component.literal((first ? head : "") + part))));
+                first = false;
+            }
+        }
+        tag.put("pages", list);
         return book;
     }
 

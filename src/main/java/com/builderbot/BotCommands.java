@@ -272,6 +272,20 @@ public final class BotCommands {
                 .then(Commands.literal("no").executes(c -> withBot(c, (bot, p) -> {
                     if (!bot.botBrain().declineProposal()) { bot.botBrain().cancelPreview(); bot.botBrain().say("OK."); }
                 })))
+                .then(Commands.literal("teach").executes(c -> withBot(c, (bot, p) -> teach(bot, p, "")))
+                        .then(Commands.argument("what", StringArgumentType.greedyString())
+                                .executes(c -> withBot(c, (bot, p) -> teach(bot, p, StringArgumentType.getString(c, "what"))))))
+                .then(Commands.literal("recipe").then(Commands.argument("what", StringArgumentType.greedyString())
+                        .executes(c -> withBot(c, (bot, p) -> recipe(bot, p, StringArgumentType.getString(c, "what"))))))
+                .then(Commands.literal("crafting").executes(c -> withBot(c, (bot, p) -> openCrafting(bot, p))))
+                .then(Commands.literal("handbook").executes(c -> withBot(c, (bot, p) -> handbook(bot, p, "")))
+                        .then(Commands.argument("chapter", StringArgumentType.greedyString())
+                                .suggests((c, sb) -> SharedSuggestionProvider.suggest(com.builderbot.brain.Knowledge.chapters().stream().map(String::toLowerCase), sb))
+                                .executes(c -> withBot(c, (bot, p) -> handbook(bot, p, StringArgumentType.getString(c, "chapter"))))))
+                .then(Commands.literal("tips")
+                        .executes(c -> withBot(c, (bot, p) -> teach(bot, p, "")))
+                        .then(Commands.literal("on").executes(c -> withBot(c, (bot, p) -> { com.builderbot.brain.Tips.setEnabled(p, true); bot.botBrain().say("Tips on: I'll share handbook tips when they fit."); })))
+                        .then(Commands.literal("off").executes(c -> withBot(c, (bot, p) -> { com.builderbot.brain.Tips.setEnabled(p, false); bot.botBrain().say("Tips off. Ask \"teach me ...\" any time."); }))))
                 .then(Commands.literal("enter").executes(c -> withBot(c, (bot, p) -> enter(bot, p))))
                 .then(Commands.literal("exit").executes(c -> withBot(c, (bot, p) -> {
                     if (p.getVehicle() == bot) { p.stopRiding(); bot.botBrain().say("Out you go."); }
@@ -1158,6 +1172,73 @@ public final class BotCommands {
 
     /** Fuel the blaze burners (lava buckets first) and top up the machine's materials. No name = every machine I know, or the machines around me. */
     /** Everywhere the bot knows this item is: its inventory, your chests (anywhere loaded), and the ground. */
+    // ------------------------------------------------------------------ the handbook, recipes and the built-in crafting table
+
+    /** "teach me enchanting", "how do I fight a blaze", "tips for the nether". */
+    private static void teach(BuilderBotEntity bot, ServerPlayer p, String words) {
+        BotBrain b = bot.botBrain();
+        String w = words.toLowerCase().replaceAll("^(me |about |me about |us )+", "").replaceAll("\\?$", "").trim();
+        if (w.isEmpty()) {
+            b.say("My handbook chapters: " + String.join(", ", com.builderbot.brain.Knowledge.chapters())
+                    + ". Say \"teach me <chapter>\", ask \"how do I ...\", or \"/bot handbook <chapter>\" for the book.");
+            return;
+        }
+        // "make X" / "craft X": that's a recipe question
+        java.util.regex.Matcher mk = java.util.regex.Pattern.compile("^(?:to )?(?:make|craft|build|get) (?:an? |some |the )?(.+)$").matcher(w);
+        if (mk.find() && com.builderbot.brain.Knowledge.search(w, 1).isEmpty() && com.builderbot.brain.ItemNames.resolveItem(mk.group(1)) != null) {
+            recipe(bot, p, mk.group(1));
+            return;
+        }
+        String chapter = com.builderbot.brain.Knowledge.chapterFor(w);
+        if (chapter != null) {
+            var pages = com.builderbot.brain.Knowledge.chapter(chapter);
+            b.say(chapter + ": " + pages.get(0).title() + ". " + pages.get(0).text());
+            b.say("More in " + chapter + ": " + String.join(", ", pages.stream().skip(1).map(com.builderbot.brain.Knowledge.Entry::title).toList())
+                    + ". Ask about any of them, or \"/bot handbook " + chapter.toLowerCase() + "\" for the whole chapter as a book.");
+            return;
+        }
+        var hits = com.builderbot.brain.Knowledge.search(w, 2);
+        if (!hits.isEmpty()) {
+            var e = hits.get(0);
+            b.say(e.title() + ": " + e.text());
+            if (hits.size() > 1) b.say("See also: " + hits.get(1).title() + ".");
+            return;
+        }
+        if (com.builderbot.ai.AiBrain.enabled()) { com.builderbot.ai.AiBrain.ask(bot, p, "Explain: " + words); return; }
+        b.say("I don't have a page on that. My chapters: " + String.join(", ", com.builderbot.brain.Knowledge.chapters()) + ".");
+    }
+
+    /** "how do I make a piston": the recipe(s), the 3x3 layout, and whether it can make it right now. */
+    private static void recipe(BuilderBotEntity bot, ServerPlayer p, String words) {
+        BotBrain b = bot.botBrain();
+        String id = com.builderbot.brain.ItemNames.resolveItem(words.replaceAll("^(an? |some |the )", "").replaceAll("\\?$", "").trim());
+        net.minecraft.world.item.Item it = id == null ? null : net.minecraft.core.registries.BuiltInRegistries.ITEM.get(new net.minecraft.resources.ResourceLocation(id));
+        if (it == null || it == net.minecraft.world.item.Items.AIR) { b.say("I don't know an item called \"" + words + "\"."); return; }
+        for (String line : com.builderbot.brain.Recipes.explain(b, it)) if (!line.isBlank()) b.tell(p, line);
+    }
+
+    /** Its built-in crafting table: a 3x3 crafting screen right at the bot, no table block needed. */
+    private static void openCrafting(BuilderBotEntity bot, ServerPlayer p) {
+        if (p.distanceToSqr(bot) > 8 * 8) { bot.botBrain().say("Come closer and I'll open my crafting table for you."); return; }
+        p.openMenu(new net.minecraft.world.SimpleMenuProvider((id, inv, pl) -> new net.minecraft.world.inventory.CraftingMenu(id, inv,
+                net.minecraft.world.inventory.ContainerLevelAccess.create(p.level(), bot.blockPosition())) {
+            @Override
+            public boolean stillValid(net.minecraft.world.entity.player.Player who) { return bot.isAlive() && who.distanceToSqr(bot) < 10 * 10; }
+        }, Component.literal(bot.getName().getString() + "'s Crafting Table")));
+    }
+
+    /** A chapter of the handbook as a written book. */
+    private static void handbook(BuilderBotEntity bot, ServerPlayer p, String chapterName) {
+        String ch = chapterName.isBlank() ? null : com.builderbot.brain.Knowledge.chapterFor(chapterName);
+        if (ch == null) {
+            bot.botBrain().say("Which chapter? " + String.join(", ", com.builderbot.brain.Knowledge.chapters()) + ". Like \"/bot handbook combat\".");
+            return;
+        }
+        ItemStack book = GuideBook.handbook(ch, com.builderbot.brain.Knowledge.chapter(ch));
+        if (!p.getInventory().add(book)) p.drop(book, false);
+        bot.botBrain().say("Here's my " + ch + " handbook.");
+    }
+
     // ------------------------------------------------------------------ mech suit
 
     private static void enter(BuilderBotEntity bot, ServerPlayer p) {
@@ -1428,7 +1509,7 @@ public final class BotCommands {
         brain.say(sb.toString().trim());
     }
 
-    private static final java.util.Set<String> INSTANT = java.util.Set.of("stop", "come", "tp", "status", "home", "show", "upgrades", "help", "guide", "continue", "leaveit", "remote", "progress", "takeme", "pointme", "job", "no", "enter", "exit", "pilot", "auto", "manual", "pick", "survival", "next", "follow", "bodyguard", "hold", "unfollow", "confirm", "recall", "stats", "history", "queue", "notes");
+    private static final java.util.Set<String> INSTANT = java.util.Set.of("stop", "come", "tp", "status", "home", "show", "upgrades", "help", "guide", "continue", "leaveit", "remote", "progress", "takeme", "pointme", "job", "no", "enter", "exit", "pilot", "auto", "manual", "pick", "teach", "recipe", "crafting", "handbook", "tips", "survival", "next", "follow", "bodyguard", "hold", "unfollow", "confirm", "recall", "stats", "history", "queue", "notes");
 
     /**
      * Something you said (voice, chat or the phone), with the quick parser's guess: "cmd || what you said".

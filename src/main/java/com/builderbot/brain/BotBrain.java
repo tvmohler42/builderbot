@@ -765,6 +765,11 @@ public class BotBrain {
             return;
         }
         if (resumeNext) { resumeNext = false; String j = resume(boss, null); if (j != null) say("Fixed. Back to: " + j + "."); }
+        if (bot.tickCount % 100 == 37 && bot.getOwner() != null) {
+            ServerPlayer tipFor = level().getServer().getPlayerList().getPlayer(bot.getOwner());
+            if (tipFor != null) Tips.check(this, tipFor);
+        }
+        if (bot.tickCount % 5 == 0 && fleeDanger()) return; // a Warden: run first
         if (combatTick()) return; // fighting first, then back to work
         if (bot.tickCount % 10 == 0) pickUpItems(new AABB(bot.blockPosition()).inflate(1.5), null);
         if (bot.tickCount % 20 == 0) updateChunks();
@@ -866,6 +871,7 @@ public class BotBrain {
             flyTowards(foe.position(), 3);
             return true;
         }
+        if (tactics()) return true;
         bot.getLookControl().setLookAt(foe, 30.0F, 30.0F);
         if (d2 > 3.2 * 3.2) {
             if (chaseTicks % 10 == 1) bot.getNavigation().moveTo(foe, 1.35);
@@ -989,7 +995,65 @@ public class BotBrain {
         return sv.stance != Survival.Stance.HOLD || sv.holdPos == null || e.blockPosition().distSqr(sv.holdPos) < 16 * 16;
     }
 
+    private long lastTacticSay;
+
+    /**
+     * Fighting the handbook way: back off from a creeper about to blow, hit ghast fireballs back, never take on a
+     * Warden, and pull back when badly hurt. Returns true if it did something instead of a normal attack this tick.
+     */
+    private boolean tactics() {
+        // ghast fireballs coming in: knock them back
+        for (net.minecraft.world.entity.projectile.LargeFireball fb : level().getEntitiesOfClass(net.minecraft.world.entity.projectile.LargeFireball.class, bot.getBoundingBox().inflate(4.5))) {
+            if (fb.getOwner() == bot) continue;
+            bot.getLookControl().setLookAt(fb);
+            bot.swing(InteractionHand.MAIN_HAND);
+            fb.hurt(bot.damageSources().mobAttack(bot), 1.0F);
+            return true;
+        }
+        if (foe instanceof net.minecraft.world.entity.monster.Creeper c && c.getSwelling(1.0F) > 0.15F && bot.distanceToSqr(c) < 5 * 5) {
+            Vec3 away = bot.position().subtract(c.position());
+            away = away.lengthSqr() < 0.01 ? new Vec3(1, 0, 0) : away.normalize();
+            Vec3 to = bot.position().add(away.scale(6));
+            bot.getNavigation().moveTo(to.x, to.y, to.z, 1.5);
+            if (level().getGameTime() - lastTacticSay > 200) { lastTacticSay = level().getGameTime(); say("Creeper's about to blow, backing off!"); }
+            return true;
+        }
+        // badly hurt and not shielding you from something right now: pull back to you (or home)
+        if (bot.getHealth() < bot.getMaxHealth() * 0.25F && !defending) {
+            UUID oid = bot.getOwner();
+            ServerPlayer o = oid == null ? null : level().getServer().getPlayerList().getPlayer(oid);
+            BlockPos safe = o != null && o.level() == level() ? o.blockPosition() : bot.getHome();
+            bot.getNavigation().moveTo(safe.getX() + .5, safe.getY(), safe.getZ() + .5, 1.4);
+            if (level().getGameTime() - lastTacticSay > 400) { lastTacticSay = level().getGameTime(); say("I'm badly hurt, pulling back!"); }
+            foe = null;
+            return true;
+        }
+        return false;
+    }
+
+    /** Never pick a fight with these (the handbook says run). */
+    private static boolean tooDangerous(net.minecraft.world.entity.LivingEntity e) {
+        return e instanceof net.minecraft.world.entity.monster.warden.Warden
+                || e instanceof net.minecraft.world.entity.boss.wither.WitherBoss && e.getHealth() > 100;
+    }
+
+    /** A Warden nearby: get away from it (and warn). */
+    private boolean fleeDanger() {
+        for (net.minecraft.world.entity.LivingEntity w : level().getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class, bot.getBoundingBox().inflate(14), BotBrain::tooDangerous)) {
+            Vec3 away = bot.position().subtract(w.position());
+            away = away.lengthSqr() < 0.01 ? new Vec3(1, 0, 0) : away.normalize();
+            Vec3 to = bot.position().add(away.scale(12));
+            if (mayFly()) flyTowards(to.add(0, 3, 0), 1.0);
+            else bot.getNavigation().moveTo(to.x, to.y, to.z, 1.5);
+            if (level().getGameTime() - lastTacticSay > 300) { lastTacticSay = level().getGameTime(); say("That's a " + w.getName().getString() + "! Too strong to fight, get away from it!"); }
+            foe = null;
+            return true;
+        }
+        return false;
+    }
+
     private boolean fightable(net.minecraft.world.entity.LivingEntity e) {
+        if (tooDangerous(e)) return false;
         if (e == bot || e instanceof BuilderBotEntity) return false;
         if (e instanceof net.minecraft.world.entity.player.Player p) return !bot.canControl(p) && !p.isCreative() && !p.isSpectator();
         if (e instanceof net.minecraft.world.entity.TamableAnimal t && t.isTame()) return false;

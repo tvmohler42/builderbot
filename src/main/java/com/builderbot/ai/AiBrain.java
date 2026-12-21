@@ -135,7 +135,7 @@ public final class AiBrain {
         if (!BUSY.add(botId)) return CompletableFuture.completedFuture(null);
         MinecraftServer server = player.getServer();
         UUID playerId = player.getUUID();
-        String system = AiTools.systemPrompt(bot, player);
+        String system = AiTools.systemPrompt(bot, player) + com.builderbot.brain.Knowledge.forAi(prompt);
         PLAN_MODE.add(botId);
         return CompletableFuture.supplyAsync(() -> {
             try {
@@ -159,7 +159,7 @@ public final class AiBrain {
         }
         MinecraftServer server = player.getServer();
         UUID playerId = player.getUUID();
-        String system = AiTools.systemPrompt(bot, player); // built on the server thread (reads the world)
+        String system = AiTools.systemPrompt(bot, player) + com.builderbot.brain.Knowledge.forAi(text); // built on the server thread (reads the world)
         if (!automatic) bot.botBrain().setBoss(playerId);
         CompletableFuture.runAsync(() -> {
             try {

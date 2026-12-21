@@ -273,6 +273,21 @@ loaded) and the nearest place to dig it up. Fetching, gathering and building tel
 
 
 
+
+### The bot's handbook, recipes and built-in crafting table
+
+- **Handbook** (written in its own words, covering what the official guide books cover, plus Create): survival, ore
+  heights, farming, redstone, combat and every mob, enchanting, brewing, the Nether, the End, oceans, building.
+  "teach me enchanting", "how do I fight a blaze", "tips for the nether", `/bot teach <anything>`,
+  `/bot handbook <chapter>` for a written book. It drops a tip when it fits (first Nether trip, a creeper close by,
+  your first diamond...) once each; "tips off" stops them.
+- **It uses the handbook itself:** it backs off from creepers about to blow, knocks ghast fireballs back, never fights
+  a Warden (it runs and warns you), leaves endermen and piglins alone unless they attack, and pulls back when badly
+  hurt. When it asks the AI brain something, it adds the matching handbook pages so the AI answers from real knowledge.
+- **Recipes:** it reads every recipe in the modpack. "how do I make a piston" (`/bot recipe <item>`) shows the recipe,
+  the 3x3 layout, the machine needed (furnace, Create mixer...), and whether it can make it right now.
+- **Built-in crafting table:** it crafts anywhere without a table. `/bot crafting` opens its crafting table for you.
+
 ### Smarter building materials
 
 If a build or design calls for something it can't get where you are (oak in a jungle, spruce in a desert, a wool color
