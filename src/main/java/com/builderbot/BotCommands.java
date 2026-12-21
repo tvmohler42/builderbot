@@ -184,6 +184,12 @@ public final class BotCommands {
                     bot.heal(bot.getMaxHealth());
                     bot.botBrain().teleportHome();
                 })))
+                .then(Commands.literal("faster").then(Commands.argument("name", StringArgumentType.word()).suggests(MACHINES)
+                        .executes(c -> withBot(c, (bot, p) -> speed(bot, p, StringArgumentType.getString(c, "name"), 2.0)))))
+                .then(Commands.literal("slower").then(Commands.argument("name", StringArgumentType.word()).suggests(MACHINES)
+                        .executes(c -> withBot(c, (bot, p) -> speed(bot, p, StringArgumentType.getString(c, "name"), 0.5)))))
+                .then(Commands.literal("advise").then(Commands.argument("name", StringArgumentType.word()).suggests(MACHINES)
+                        .executes(c -> withBot(c, (bot, p) -> advise(bot, p, StringArgumentType.getString(c, "name"))))))
                 .then(Commands.literal("keep")
                         .executes(c -> withBot(c, (bot, p) -> bot.botBrain().say(bot.getKeepStocked().isEmpty()
                                 ? "I'm not keeping anything stocked. Say \"keep 64 iron in storage\" (/bot keep <item> <count>)."
@@ -1010,6 +1016,36 @@ public final class BotCommands {
         bot.botBrain().start(new com.builderbot.brain.HelpTask(best), p);
     }
 
+    /** "make my iron farm faster": turn up its speed controllers / creative motors, then check it isn't overstressed. */
+    private static void speed(BuilderBotEntity bot, ServerPlayer p, String name, double factor) {
+        LearnedMachine m = bot.getMachines().get(name.toLowerCase());
+        if (m == null) { bot.botBrain().say("I don't know a machine called " + name + ". Say \"learn this as " + name + "\" first."); return; }
+        List<String> done = com.builderbot.brain.MachineSpeed.change(p.serverLevel(), m, factor);
+        if (done.isEmpty()) {
+            bot.botBrain().say(name + " has no speed controller or creative motor I can turn " + (factor > 1 ? "up" : "down")
+                    + ". To make it faster, add a Rotation Speed Controller to its power line, or more power (water wheels, a steam engine). "
+                    + "Say \"improve " + name + "\" for ideas.");
+            return;
+        }
+        bot.botBrain().say((factor > 1 ? "Sped up " : "Slowed down ") + name + ": " + String.join("; ", done) + ". I'll check it can handle that.");
+        bot.botBrain().start(new MaintainTask(List.of(m), false, true), p);
+    }
+
+    /** Factory advisor: find the slow stage and say what to add (the AI brain if it's on, otherwise a diagnosis). */
+    private static void advise(BuilderBotEntity bot, ServerPlayer p, String name) {
+        LearnedMachine m = bot.getMachines().get(name.toLowerCase());
+        if (m == null) { bot.botBrain().say("I don't know a machine called " + name + "."); return; }
+        if (com.builderbot.ai.AiBrain.enabled()) {
+            com.builderbot.ai.AiBrain.ask(bot, p, "Act as a Create factory efficiency advisor for my machine '" + m.name() + "'. Use inspect_machine "
+                    + "(and inspect_area if needed): work out its stages (input, processing, output), find the slowest stage or bottleneck, "
+                    + "and give 2-4 specific improvements (what to add or change, and where). Keep it short.");
+            return;
+        }
+        List<String> why = com.builderbot.brain.MachineDoctor.diagnose(p.serverLevel(), m, bot.botBrain());
+        bot.botBrain().say(why.isEmpty() ? m.name() + " looks healthy. " + m.summary()
+                : "Things slowing " + m.name() + " down: " + String.join("; ", why) + ".");
+    }
+
     private static void supply(BuilderBotEntity bot, ServerPlayer p, @org.jetbrains.annotations.Nullable String name) {
         List<LearnedMachine> list;
         if (name != null) {
@@ -1050,6 +1086,20 @@ public final class BotCommands {
         if (learnedM != null) { // a machine it learned: build a copy (with all its settings) where you're looking
             bot.botBrain().setBoss(player.getUUID());
             copy(bot, player, learnedM.name(), degrees);
+            return 1;
+        }
+        String design = file == null ? com.builderbot.brain.Designs.match(name) : null;
+        if (design != null) { // one it knows by heart: build it in front of you
+            net.minecraft.world.phys.HitResult hit = player.pick(24, 0, false);
+            BlockPos at = hit instanceof net.minecraft.world.phys.BlockHitResult bh && hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK
+                    ? bh.getBlockPos().above() : player.blockPosition().relative(player.getDirection(), 3);
+            net.minecraft.core.Direction face = player.getDirection();
+            BlockPos origin = at.relative(face.getCounterClockWise(), 3);
+            List<BuildTask.Placement> pl = com.builderbot.brain.Designs.build(design, origin, face);
+            BotBrain brain = bot.botBrain();
+            BuildTask bt = new BuildTask(design, pl, brain);
+            brain.start(bt, player);
+            brain.say("Building " + com.builderbot.brain.Designs.NAMES.get(design) + " where you're looking. " + bt.materialReport(brain));
             return 1;
         }
         if (file == null) {

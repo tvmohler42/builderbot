@@ -202,6 +202,10 @@ public final class VoiceParser {
             return Result.cmd("help");
         }
         if (has(t, "stop", "cancel", "never mind", "nevermind", "quit it")) return Result.cmd("stop");
+        Matcher fs = Pattern.compile("\\bmake (?:my |the )?([a-z0-9_]+?)(?: farm| machine)? (faster|slower|go faster|go slower|run faster|twice as fast|quicker)\\b").matcher(t);
+        if (fs.find()) return Result.cmd((fs.group(2).contains("slow") ? "slower " : "faster ") + fs.group(1));
+        Matcher adv = Pattern.compile("\\b(?:advise|advice|how can i improve|what's slowing|whats slowing|bottleneck)(?: on| for| in| down)?(?: my| the)? ([a-z0-9_]+)").matcher(t);
+        if (adv.find()) return Result.cmd("advise " + adv.group(1));
         Matcher rem = Pattern.compile("^ ?(?:remember|don't forget|dont forget|note) (?:that )?(.{4,})$").matcher(t.trim());
         if (rem.find()) return Result.cmd("remember " + rem.group(1).trim());
         if (has(t, "what do you remember", "your notes")) return Result.cmd("notes");

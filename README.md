@@ -257,6 +257,17 @@ loaded) and the nearest place to dig it up. Fetching, gathering and building tel
 
 
 
+
+### Built-in designs, faster machines, factory advice, build check
+
+- **Designs it knows by heart** (no schematic needed): "build a house", "build a storage room", "build a super smelter",
+  "build a tree farm". It builds them where you're looking, facing the way you face.
+- **Faster machines:** "make my iron farm faster" (`/bot faster <machine>`, or `slower`) doubles its Rotation Speed
+  Controllers / Creative Motors (up to 256 RPM), then checks it isn't overstressed.
+- **Factory advisor:** `/bot advise <machine>` ("what's slowing my iron farm"): finds the bottleneck and says what to add.
+- **Build check:** when a build is finished it compares every block against the plan, turns anything facing the wrong way
+  around, goes back for missing blocks once, and tells you the result.
+
 ### Notes, safety rules, to-do list, history, stats, recall
 
 - **Notes:** "remember that my iron goes in area2" (`/bot remember <text>`, `/bot notes`, `/bot unremember <n>`). The AI brain uses them.

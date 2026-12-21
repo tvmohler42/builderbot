@@ -36,7 +36,8 @@ public class BuildTask extends Task {
     private static final int STACK_BUDGET = 20;
     /** Piece by piece: only get what the next few blocks need, place them, then get the next. */
     private static final int WINDOW = 24;
-    private boolean retriedSkipped, announcedOnce;
+    private boolean retriedSkipped, announcedOnce, verified;
+    private String verifyNote = "";
 
     private final String name;
     private final List<Placement> order;
@@ -210,10 +211,30 @@ public class BuildTask extends Task {
             phase = 0;
             return Status.RUNNING;
         }
+        if (idx >= order.size() && !verified && !helper) { // check the finished build against the plan
+            verified = true;
+            int wrongBlock = 0, wrongTurn = 0;
+            java.util.List<String> eg = new ArrayList<>();
+            for (Placement p : order) {
+                if (p.state().isAir() || isFreeHalf(p.state()) || skipped.contains(itemFor(b, p))) continue;
+                BlockState cur = b.level().getBlockState(p.pos());
+                if (cur.getBlock() != p.state().getBlock()) {
+                    wrongBlock++;
+                    if (eg.size() < 3) eg.add(BotBrain.name(itemFor(b, p)) + " at " + p.pos().toShortString());
+                } else if (!cur.equals(p.state())) {
+                    b.level().setBlock(p.pos(), p.state(), 3); // turned the wrong way (or a setting differs): fix it
+                    Blueprints.apply(b.level(), p.pos(), p.state(), p.nbt());
+                    wrongTurn++;
+                }
+            }
+            verifyNote = wrongBlock == 0 ? " Checked it against the plan: every block is right" + (wrongTurn > 0 ? " (I turned " + wrongTurn + " the right way)." : ".")
+                    : " Checked it against the plan: " + wrongBlock + " block(s) still missing or wrong, e.g. " + String.join(", ", eg) + ".";
+            if (wrongBlock > 0 && !retriedSkipped) { retriedSkipped = true; idx = 0; phase = 0; return Status.RUNNING; }
+        }
         if (idx >= order.size()) {
             String extra = skipped.isEmpty() ? "" : " Skipped: " + skipped.stream().map(BotBrain::name).collect(Collectors.joining(", ")) + ".";
             if (unreachable > 0) extra += " " + unreachable + " spots were out of reach.";
-            b.say("Finished building " + name + " (" + placed + " blocks placed)." + extra);
+            b.say("Finished building " + name + " (" + placed + " blocks placed)." + extra + verifyNote);
             return Status.DONE;
         }
         if (guard >= 1024) return Status.RUNNING;
