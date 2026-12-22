@@ -143,6 +143,7 @@ public final class Roles {
         Jails.Jail jail = bot.getOwner() == null || bot.level().getServer() == null ? null : Jails.get(bot.level().getServer()).existing(bot.getOwner());
         if (jail != null) {
             if ((r == Role.GUARD || r == Role.WARDEN) && catchEscapees(bot, jail)) return;
+            if ((r == Role.GUARD || r == Role.WARDEN || r == Role.DESK_OFFICER) && searchPrisoners(bot, jail)) return;
             if (r == Role.PATROL && patrol(bot, jail)) return;
             if (r == Role.COOK && feedPrisoners(bot, jail)) return;
         }
@@ -242,6 +243,28 @@ public final class Roles {
         speak(bot, "Nice try, " + runner.getName().getString() + ". Back in your cell.");
         SHOUTED.remove(runner.getUUID());
         return true;
+    }
+
+    private static final Map<UUID, Long> SEARCHED = new HashMap<>();
+
+    /** Every 30 seconds, check each prisoner in the jail for things to escape with, and confiscate them. */
+    static boolean searchPrisoners(BuilderBotEntity bot, Jails.Jail jail) {
+        long now = bot.level().getGameTime();
+        var jails = Jails.get(bot.level().getServer());
+        for (var e : prisoners(bot, jail)) {
+            if (!(e instanceof ServerPlayer p) || p.level() != bot.level() || !jail.inside(p.level(), p.position())) continue;
+            if (now - SEARCHED.getOrDefault(p.getUUID(), -99999L) < 600) continue;
+            boolean dirty = false;
+            for (var list : List.of(p.getInventory().items, p.getInventory().offhand, p.getInventory().armor))
+                for (var st : list) if (Jails.contraband(st)) { dirty = true; break; }
+            if (!dirty) { SEARCHED.put(p.getUUID(), now); continue; }
+            if (bot.distanceToSqr(p) > 3.5 * 3.5) { stand(bot); bot.getNavigation().moveTo(p, 1.1); return true; } // through the bars is close enough
+            SEARCHED.put(p.getUUID(), now);
+            var took = jails.search(jail, p);
+            speak(bot, "Cell search! Confiscated from " + p.getName().getString() + ": " + Jails.summary(took) + ".");
+            return true;
+        }
+        return false;
     }
 
     private static boolean shoutOnce(UUID who, BuilderBotEntity bot) {

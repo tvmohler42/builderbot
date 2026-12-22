@@ -1777,7 +1777,7 @@ public final class BotCommands {
         if ((verb.equals("release") || verb.equals("free") || verb.equals("leave")) && (arg.equalsIgnoreCase("me") || arg.isEmpty() && !jails.holding(p.getUUID()).isEmpty())) {
             var held = jails.holding(p.getUUID());
             if (held.isEmpty()) { tell.accept("You're not in anyone's jail."); return 1; }
-            for (var j : held) { j.prisoners.remove(p.getUUID()); j.cellOf.remove(p.getUUID()); }
+            for (var j : held) { j.prisoners.remove(p.getUUID()); j.cellOf.remove(p.getUUID()); jails.giveBack(j, p.getUUID(), p); }
             jails.changed();
             tell.accept("You're free. Nobody will chase you now.");
             return 1;
@@ -1814,7 +1814,12 @@ public final class BotCommands {
                     jails.changed();
                     BlockPos cell = jail.cellFor(target.getUUID());
                     target.teleportTo(p.server.getLevel(jail.dim), cell.getX() + 0.5, cell.getY(), cell.getZ() + 0.5, target.getYRot(), target.getXRot());
+                    var took = jails.strip(jail, target);
                     target.sendSystemMessage(Component.literal("§6[Jail]§r " + p.getGameProfile().getName() + " locked you up for the skit. The guards will bring you back if you escape. Want out for real? Type /bot jail release me"));
+                    if (!took.isEmpty()) {
+                        target.sendSystemMessage(Component.literal("§6[Jail]§r Everything you had went into the evidence locker: " + com.builderbot.brain.Jails.summary(took) + ". You get it all back on release."));
+                        tell.accept("Searched " + target.getGameProfile().getName() + ": confiscated " + com.builderbot.brain.Jails.summary(took) + ".");
+                    }
                     tell.accept(target.getGameProfile().getName() + " is locked up in cell " + (jail.cellOf.getOrDefault(target.getUUID(), 0) + 1) + ".");
                     return 1;
                 }
@@ -1832,7 +1837,7 @@ public final class BotCommands {
             case "release", "free" -> {
                 ServerPlayer target = p.server.getPlayerList().getPlayerByName(arg);
                 java.util.UUID id = target != null ? target.getUUID() : jail.prisoners.entrySet().stream().filter(e -> e.getValue().equalsIgnoreCase(arg)).map(java.util.Map.Entry::getKey).findFirst().orElse(null);
-                if (id != null && jail.prisoners.remove(id) != null) { jail.cellOf.remove(id); jails.changed(); tell.accept(arg + " is free to go."); return 1; }
+                if (id != null && jail.prisoners.remove(id) != null) { jail.cellOf.remove(id); jails.giveBack(jail, id, p.server.getPlayerList().getPlayer(id)); jails.changed(); tell.accept(arg + " is free to go (and got their things back)."); return 1; }
                 BuilderBotEntity b = findBot(null, p, arg);
                 if (b != null && "prisoner".equals(b.getRole())) { com.builderbot.brain.Roles.assign(b, null, null); tell.accept(b.getName().getString() + " is free to go."); return 1; }
                 tell.accept(arg + " isn't a prisoner here.");
@@ -1852,7 +1857,11 @@ public final class BotCommands {
                 sb.append(". Staff: ").append(guards).append(" cell guards, ").append(patrols).append(" perimeter guards, ").append(cooks).append(" cooks.");
                 tell.accept(sb.toString());
             }
-            case "clear", "delete", "remove" -> { jails.clear(p.getUUID()); tell.accept("Jail removed. All prisoners are free."); }
+            case "clear", "delete", "remove" -> {
+                for (var id : new java.util.ArrayList<>(jail.locker.keySet())) jails.giveBack(jail, id, p.server.getPlayerList().getPlayer(id));
+                if (!jail.locker.isEmpty()) { tell.accept("Some prisoners are offline; their things are left in the locker until you remove the jail when they're on."); return 1; }
+                jails.clear(p.getUUID()); tell.accept("Jail removed. All prisoners are free.");
+            }
             default -> tell.accept("Jail commands: pos1, pos2 (or here <radius>), cell, prisoner <name>, release <name>, info, clear. Prisoners can always type /bot jail release me.");
         }
         return 1;

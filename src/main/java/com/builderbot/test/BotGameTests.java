@@ -670,4 +670,27 @@ public class BotGameTests {
                     "hatched bot: role=" + b.getRole() + " name=" + b.getName().getString() + " post=" + b.getPost());
         });
     }
+
+    @GameTest(template = "arena", batch = "jail_strip", timeoutTicks = 100)
+    public static void prisonersAreStrippedAndGetItBack(GameTestHelper h) {
+        UUID owner = UUID.randomUUID();
+        var j = jail(h, owner);
+        var jails = com.builderbot.brain.Jails.get(h.getLevel().getServer());
+        ServerPlayer p = player(h);
+        p.getInventory().add(new ItemStack(Items.DIAMOND_PICKAXE));
+        p.getInventory().add(new ItemStack(Items.COBBLESTONE, 64));
+        p.getInventory().armor.set(2, new ItemStack(Items.ELYTRA));
+        var took = jails.strip(j, p);
+        boolean empty = p.getInventory().isEmpty();
+        check(h, empty && took.size() == 3, "inventory not empty after lock-up; took " + took.size());
+        p.getInventory().add(new ItemStack(Items.BREAD, 3));
+        p.getInventory().add(new ItemStack(Items.ENDER_PEARL, 2));
+        jails.search(j, p);
+        check(h, p.getInventory().countItem(Items.BREAD) == 3 && p.getInventory().countItem(Items.ENDER_PEARL) == 0, "cell search should keep food and take the pearls");
+        jails.giveBack(j, p.getUUID(), p);
+        check(h, p.getInventory().countItem(Items.DIAMOND_PICKAXE) == 1 && p.getInventory().countItem(Items.ENDER_PEARL) == 2 && p.getInventory().countItem(Items.COBBLESTONE) == 64,
+                "items not all returned on release");
+        jails.clear(owner);
+        h.succeed();
+    }
 }

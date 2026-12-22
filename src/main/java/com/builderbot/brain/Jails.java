@@ -25,6 +25,8 @@ public class Jails extends SavedData {
         public final List<BlockPos> cells = new ArrayList<>();
         public final LinkedHashMap<UUID, String> prisoners = new LinkedHashMap<>(); // players, by UUID -> name
         public final Map<UUID, Integer> cellOf = new HashMap<>();
+        /** The evidence locker: what was taken off each prisoner, handed back on release. */
+        public final Map<UUID, List<net.minecraft.world.item.ItemStack>> locker = new HashMap<>();
 
         Jail(UUID owner) { this.owner = owner; }
 
@@ -61,6 +63,9 @@ public class Jails extends SavedData {
                 x.putUUID("Id", id);
                 x.putString("Name", n);
                 x.putInt("Cell", cellOf.getOrDefault(id, -1));
+                ListTag items = new ListTag();
+                for (var st : locker.getOrDefault(id, List.of())) items.add(st.save(new CompoundTag()));
+                x.put("Locker", items);
                 pr.add(x);
             });
             t.put("Prisoners", pr);
@@ -78,6 +83,9 @@ public class Jails extends SavedData {
                 UUID id = c.getUUID("Id");
                 j.prisoners.put(id, c.getString("Name"));
                 if (c.getInt("Cell") >= 0) j.cellOf.put(id, c.getInt("Cell"));
+                List<net.minecraft.world.item.ItemStack> items = new ArrayList<>();
+                for (Tag it : c.getList("Locker", Tag.TAG_COMPOUND)) items.add(net.minecraft.world.item.ItemStack.of((CompoundTag) it));
+                if (!items.isEmpty()) j.locker.put(id, items);
             }
             return j;
         }
@@ -108,6 +116,50 @@ public class Jails extends SavedData {
     @Nullable public Jail existing(UUID owner) { Jail j = jails.get(owner); return j != null && j.ready() ? j : null; }
     public void clear(UUID owner) { jails.remove(owner); setDirty(); }
     public void changed() { setDirty(); }
+
+    /** On a cell search, only the food the cook brought may stay; everything else is contraband. */
+    public static boolean contraband(net.minecraft.world.item.ItemStack s) {
+        return !s.isEmpty() && !s.isEdible();
+    }
+
+    /** Lock-up: empty the whole inventory, armor and offhand too, into the evidence locker. */
+    public List<net.minecraft.world.item.ItemStack> strip(Jail j, net.minecraft.server.level.ServerPlayer p) { return take(j, p, true); }
+
+    /** Cell search: take anything that isn't food. */
+    public List<net.minecraft.world.item.ItemStack> search(Jail j, net.minecraft.server.level.ServerPlayer p) { return take(j, p, false); }
+
+    private List<net.minecraft.world.item.ItemStack> take(Jail j, net.minecraft.server.level.ServerPlayer p, boolean everything) {
+        List<net.minecraft.world.item.ItemStack> took = new ArrayList<>();
+        var inv = p.getInventory();
+        for (var list : List.of(inv.items, inv.offhand, inv.armor))
+            for (int i = 0; i < list.size(); i++) {
+                var st = list.get(i);
+                if (st.isEmpty() || (!everything && !contraband(st))) continue;
+                took.add(st.copy());
+                list.set(i, net.minecraft.world.item.ItemStack.EMPTY);
+            }
+        if (!took.isEmpty()) { j.locker.computeIfAbsent(p.getUUID(), k -> new ArrayList<>()).addAll(took); setDirty(); }
+        p.containerMenu.broadcastChanges();
+        return took;
+    }
+
+    /** Hand back everything in the locker. */
+    public void giveBack(Jail j, UUID who, @Nullable net.minecraft.server.level.ServerPlayer p) {
+        if (p == null) return; // stays in the locker until they're online
+        var items = j.locker.remove(who);
+        if (items == null) return;
+        for (var st : items) if (!p.getInventory().add(st)) p.drop(st, false);
+        p.sendSystemMessage(net.minecraft.network.chat.Component.literal("§6[Jail]§r Your things from the evidence locker are back in your inventory."));
+        setDirty();
+    }
+
+    public static String summary(List<net.minecraft.world.item.ItemStack> took) {
+        Map<String, Integer> n = new LinkedHashMap<>();
+        for (var st : took) n.merge(st.getHoverName().getString(), st.getCount(), Integer::sum);
+        StringBuilder sb = new StringBuilder();
+        n.forEach((k, v) -> sb.append(sb.length() == 0 ? "" : ", ").append(v).append(" ").append(k));
+        return sb.toString();
+    }
 
     /** Every jail a player is a prisoner in (so they can release themselves). */
     public List<Jail> holding(UUID player) {
