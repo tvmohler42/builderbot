@@ -1,0 +1,14 @@
+{
+ "type": "minecraft:crafting_shapeless",
+ "ingredients": [
+  {
+   "item": "builderbot:builder_bot"
+  },
+  {
+   "item": "minecraft:pumpkin_pie"
+  }
+ ],
+ "result": {
+  "item": "builderbot:audience_bot"
+ }
+}

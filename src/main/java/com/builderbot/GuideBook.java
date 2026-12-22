@@ -78,6 +78,7 @@ public final class GuideBook {
             "§6§lCharging Dock§r\nCraft: copper, redstone, copper / iron, furnace, iron / 3 cobblestone.\n\nPower it with a cable (Forge Energy) or right-click it with coal, redstone, blaze rods or lava.",
             "§6§lNo dock?§r\nHand the bot coal or redstone (right-click it).\nIt also burns coal it's carrying when it runs low.\n\nServer owners can turn batteries off: energy, enabled = false.",
             "§6§lSkits & roles§r\n§o/bot role judge§r\n§o/bot role plaintiff against Mace Industries§r\n§o/bot role list§r all roles\n§o/bot role off§r\n\nDesk roles sit on the nearest Create seat.",
+            "§6§lRole bots§r\nSpawn eggs for every role: Judge Bot, Lawyer Bot, Guard Bot, Cook Bot...\n\nCraft: a Builder Bot + a prop (judge: wooden axe, guard: iron sword, prisoner: iron bars, plaintiff: coal).\nRename the egg to name the bot.",
             "§6§lLines§r\n§o/bot line Order in the court!§r\neveryone within 32 blocks hears it.\n\n§o/bot role quiet§r only your lines\n§o/bot sit§r / §o/bot stand§r\n§o/bot name Tylor Jr§r",
             "§6§lJail§r\n§o/bot jail pos1§r one corner\n§o/bot jail pos2§r other corner\n§o/bot jail cell§r in each cell\n§o/bot jail prisoner Steve§r\n§o/bot jail info§r",
             "§6§lJail staff§r\n§o/bot role guard§r\ncatches escapees.\n§o/bot role patrol§r\nlaps outside, fights mobs.\n§o/bot role cook§r\nfeeds hungry prisoners.\n\nPrisoners: §o/bot jail release me§r",

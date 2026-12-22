@@ -653,4 +653,21 @@ public class BotGameTests {
             com.builderbot.brain.Jails.get(h.getLevel().getServer()).clear(owner);
         });
     }
+
+    @GameTest(template = "arena", batch = "role_egg", timeoutTicks = 100)
+    public static void roleEggsHatchInCharacter(GameTestHelper h) {
+        ServerPlayer p = player(h);
+        ItemStack egg = new ItemStack(BuilderBotMod.ROLE_EGGS.get("judge").get());
+        p.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, egg);
+        BlockPos floor = h.absolutePos(at(20, -1, 20));
+        var hit = new net.minecraft.world.phys.BlockHitResult(net.minecraft.world.phys.Vec3.atCenterOf(floor), net.minecraft.core.Direction.UP, floor, false);
+        egg.useOn(new net.minecraft.world.item.context.UseOnContext(p, net.minecraft.world.InteractionHand.MAIN_HAND, hit));
+        h.succeedWhen(() -> {
+            var bots = h.getLevel().getEntitiesOfClass(com.builderbot.BuilderBotEntity.class, new net.minecraft.world.phys.AABB(floor).inflate(3));
+            check(h, !bots.isEmpty(), "no bot hatched");
+            var b = bots.get(0);
+            check(h, "judge".equals(b.getRole()) && b.getName().getString().equals("Judge Bot") && b.getPost() != null,
+                    "hatched bot: role=" + b.getRole() + " name=" + b.getName().getString() + " post=" + b.getPost());
+        });
+    }
 }

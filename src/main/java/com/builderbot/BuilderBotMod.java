@@ -72,6 +72,13 @@ public class BuilderBotMod {
     public static final RegistryObject<Item> REMOTE = ITEMS.register("bot_remote",
             () -> new BotRemoteItem(new Item.Properties()));
 
+    /** Role bots for skits ("Judge Bot", "Guard Bot"...), by role key. */
+    public static final java.util.Map<String, RegistryObject<Item>> ROLE_EGGS = new java.util.LinkedHashMap<>();
+    static {
+        for (com.builderbot.brain.Roles.Role r : com.builderbot.brain.Roles.Role.values())
+            ROLE_EGGS.put(r.key(), ITEMS.register(r.key() + "_bot", () -> new RoleEggItem(r, RoleEggItem.colors(r)[0], RoleEggItem.colors(r)[1], new Item.Properties())));
+    }
+
     /** Upgrade cards, by type ("magnet", "smelter"...). */
     public static final java.util.Map<String, RegistryObject<Item>> CARDS = new java.util.LinkedHashMap<>();
     static {
@@ -112,6 +119,7 @@ public class BuilderBotMod {
         if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) {
             event.accept(REMOTE);
             event.accept(DOCK_ITEM);
+            for (RegistryObject<Item> egg : ROLE_EGGS.values()) event.accept(egg);
             CARDS.values().forEach(c -> event.accept(c.get()));
         }
     }
