@@ -81,6 +81,7 @@ public final class GuideBook {
             "§6§lRole bots§r\nEggs for every role: Judge Bot, Guard Bot, Cook Bot...\n\nCraft a Builder Bot + a prop (judge: wooden axe, guard: iron sword).\n\nRename the egg to name the bot.",
             "§6§lLines§r\n§o/bot line Order in the court!§r\neveryone within 32 blocks hears it.\n\n§o/bot role quiet§r only your lines\n§o/bot sit§r / §o/bot stand§r\n§o/bot name Tylor Jr§r",
             "§6§lJail§r\n§o/bot jail pos1§r one corner\n§o/bot jail pos2§r other corner\n§o/bot jail cell§r in each cell\n§o/bot jail prisoner Steve§r\n§o/bot jail info§r",
+            "§6§lSentences§r\n§o/bot jail prisoner Steve 10m§r\n(30s, 1h, 1h30m...)\nA countdown shows; when time's up a guard opens the cell.\n\nPrisoners go to survival; back to normal after.\n§o/bot jail exit§r",
             "§6§lJail staff§r\n§o/bot role guard§r\ncatches escapees.\n§o/bot role patrol§r\nlaps outside, fights mobs.\n§o/bot role cook§r\nfeeds hungry prisoners.\n\nPrisoners are stripped to nothing; guards search cells.",
             "§6§lCall from anywhere§r\nKeep the remote anywhere in your inventory and say §o/bot come§r.\n\nYour bot comes from any distance, even another dimension or unloaded chunks.",
             "§6§l20 Bot shop§r\nSell to friends:\n§o/bot sell diamond 1 for 8 emerald§r\n§o/bot shop Sparky§r\n§o/bot buy Sparky diamond§r\n\nTheir bot pays, yours delivers.",

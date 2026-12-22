@@ -142,6 +142,7 @@ public final class Roles {
         // jail jobs
         Jails.Jail jail = bot.getOwner() == null || bot.level().getServer() == null ? null : Jails.get(bot.level().getServer()).existing(bot.getOwner());
         if (jail != null) {
+            if ((r == Role.GUARD || r == Role.WARDEN) && letOut(bot, jail)) return;
             if ((r == Role.GUARD || r == Role.WARDEN) && catchEscapees(bot, jail)) return;
             if ((r == Role.GUARD || r == Role.WARDEN || r == Role.DESK_OFFICER) && searchPrisoners(bot, jail)) return;
             if (r == Role.PATROL && patrol(bot, jail)) return;
@@ -243,6 +244,85 @@ public final class Roles {
         speak(bot, "Nice try, " + runner.getName().getString() + ". Back in your cell.");
         SHOUTED.remove(runner.getUUID());
         return true;
+    }
+
+    /** The guard (of this jail's owner) closest to a prisoner, if any is loaded nearby. */
+    @Nullable
+    public static BuilderBotEntity nearestGuard(net.minecraft.server.MinecraftServer server, Jails.Jail jail, ServerPlayer p) {
+        var lvl = server.getLevel(jail.dim);
+        if (lvl == null || p.level() != lvl) return null;
+        BuilderBotEntity best = null;
+        for (var b : lvl.getEntitiesOfClass(BuilderBotEntity.class, jail.box().inflate(48),
+                x -> x.isAlive() && Objects.equals(x.getOwner(), jail.owner) && ("guard".equals(x.getRole()) || "warden".equals(x.getRole()))))
+            if (best == null || b.distanceToSqr(p) < best.distanceToSqr(p)) best = b;
+        return best;
+    }
+
+    /** Sentence over (or released): walk to the cell, open it, tell them they're free. */
+    static boolean letOut(BuilderBotEntity bot, Jails.Jail jail) {
+        if (jail.escorts.isEmpty()) return false;
+        var server = bot.level().getServer();
+        for (UUID id : new ArrayList<>(jail.escorts.keySet())) {
+            ServerPlayer p = server.getPlayerList().getPlayer(id);
+            if (p == null || nearestGuard(server, jail, p) != bot) continue; // the closest guard handles it
+            stand(bot);
+            BlockPos cell = jail.cellFor(id);
+            if (bot.blockPosition().distSqr(cell) > 2.5 * 2.5 && bot.distanceToSqr(p) > 3 * 3) {
+                bot.getNavigation().moveTo(cell.getX() + 0.5, cell.getY(), cell.getZ() + 0.5, 1.1);
+                return true;
+            }
+            int opened = openCell(bot, cell, p.blockPosition());
+            speak(bot, "Time's up, " + p.getName().getString() + ". " + (opened > 0 ? "Door's open, you're free to go." : "You're free to go."));
+            Jails.get(server).finishRelease(server, jail, id, opened == 0); // no door to open: walk them to the exit
+            return true;
+        }
+        return false;
+    }
+
+    /** Doors to shut again later: where, and when (game time). */
+    public static final List<Object[]> TO_CLOSE = new ArrayList<>();
+
+    /** Open the doors, trapdoors and gates around a cell. Returns how many. */
+    static int openCell(BuilderBotEntity bot, BlockPos cell, BlockPos prisoner) {
+        int n = 0;
+        var lvl = bot.level();
+        var done = new HashSet<BlockPos>();
+        for (BlockPos centre : List.of(cell, prisoner))
+            for (BlockPos q : BlockPos.betweenClosed(centre.offset(-3, -1, -3), centre.offset(3, 2, 3))) {
+                BlockState st = lvl.getBlockState(q);
+                if (!st.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.OPEN) || done.contains(q)) continue;
+                if (st.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.OPEN)) continue;
+                BlockPos at = q.immutable();
+                if (st.getBlock() instanceof net.minecraft.world.level.block.DoorBlock door) {
+                    if (st.getValue(net.minecraft.world.level.block.DoorBlock.HALF) == net.minecraft.world.level.block.state.properties.DoubleBlockHalf.UPPER) continue;
+                    door.setOpen(bot, lvl, st, at, true);
+                } else {
+                    lvl.setBlock(at, st.setValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.OPEN, true), 10);
+                    lvl.playSound(null, at, net.minecraft.sounds.SoundEvents.IRON_TRAPDOOR_OPEN, net.minecraft.sounds.SoundSource.BLOCKS, 1, 1);
+                }
+                done.add(at);
+                TO_CLOSE.add(new Object[]{lvl.dimension(), at, lvl.getGameTime() + 300});
+                n++;
+            }
+        return n;
+    }
+
+    /** Shut cell doors that were opened 15 seconds ago. */
+    public static void closeDoors(net.minecraft.server.MinecraftServer server) {
+        if (TO_CLOSE.isEmpty()) return;
+        var it = TO_CLOSE.iterator();
+        while (it.hasNext()) {
+            Object[] d = it.next();
+            var lvl = server.getLevel((net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level>) d[0]);
+            if (lvl == null) { it.remove(); continue; }
+            if (lvl.getGameTime() < (long) d[2]) continue;
+            it.remove();
+            BlockPos at = (BlockPos) d[1];
+            BlockState st = lvl.getBlockState(at);
+            if (!st.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.OPEN)) continue;
+            if (st.getBlock() instanceof net.minecraft.world.level.block.DoorBlock door) door.setOpen(null, lvl, st, at, false);
+            else lvl.setBlock(at, st.setValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.OPEN, false), 10);
+        }
     }
 
     private static final Map<UUID, Long> SEARCHED = new HashMap<>();

@@ -712,4 +712,26 @@ public class BotGameTests {
                     "eggs not given back");
         });
     }
+
+    @GameTest(template = "arena", batch = "jail_sentence", timeoutTicks = 100)
+    public static void sentencesSurvivalAndRestore(GameTestHelper h) {
+        check(h, com.builderbot.brain.Jails.parseTime("10m") == 600_000 && com.builderbot.brain.Jails.parseTime("1h30m") == 5_400_000
+                && com.builderbot.brain.Jails.parseTime("30s") == 30_000 && com.builderbot.brain.Jails.parseTime("2 minutes") == 120_000, "time parsing wrong");
+        UUID owner = UUID.randomUUID();
+        var j = jail(h, owner);
+        var jails = com.builderbot.brain.Jails.get(h.getLevel().getServer());
+        ServerPlayer p = player(h);
+        p.setGameMode(net.minecraft.world.level.GameType.CREATIVE);
+        p.getInventory().add(new ItemStack(Items.DIAMOND, 5));
+        jails.lockUp(j, p, 600_000);
+        check(h, p.gameMode.getGameModeForPlayer() == net.minecraft.world.level.GameType.SURVIVAL, "prisoner not put in survival");
+        check(h, p.getInventory().isEmpty(), "prisoner still has items");
+        check(h, j.inside(h.getLevel(), p.position()), "prisoner not put in a cell");
+        check(h, j.releaseAt.get(p.getUUID()) > System.currentTimeMillis() + 500_000, "sentence length not stored");
+        jails.finishRelease(h.getLevel().getServer(), j, p.getUUID(), false);
+        check(h, p.gameMode.getGameModeForPlayer() == net.minecraft.world.level.GameType.CREATIVE, "game mode not restored");
+        check(h, p.getInventory().countItem(Items.DIAMOND) == 5 && !j.prisoners.containsKey(p.getUUID()), "items not returned or still a prisoner");
+        jails.clear(owner);
+        h.succeed();
+    }
 }

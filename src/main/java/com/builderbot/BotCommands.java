@@ -1844,9 +1844,8 @@ public final class BotCommands {
         if ((verb.equals("release") || verb.equals("free") || verb.equals("leave")) && (arg.equalsIgnoreCase("me") || arg.isEmpty() && !jails.holding(p.getUUID()).isEmpty())) {
             var held = jails.holding(p.getUUID());
             if (held.isEmpty()) { tell.accept("You're not in anyone's jail."); return 1; }
-            for (var j : held) { j.prisoners.remove(p.getUUID()); j.cellOf.remove(p.getUUID()); jails.giveBack(j, p.getUUID(), p); }
-            jails.changed();
-            tell.accept("You're free. Nobody will chase you now.");
+            for (var j : held) jails.finishRelease(p.server, j, p.getUUID(), true);
+            tell.accept("You're out of the skit. Nobody will chase you now.");
             return 1;
         }
         var jail = jails.of(p.getUUID());
@@ -1873,24 +1872,24 @@ public final class BotCommands {
                 jails.changed();
                 tell.accept("Cell " + jail.cells.size() + " marked.");
             }
-            case "prisoner", "lock", "arrest", "add" -> {
+            case "prisoner", "lock", "arrest", "add", "jail" -> {
                 if (!jail.ready()) { tell.accept("Set the jail first: /bot jail pos1 and pos2 (or /bot jail here 10)."); return 1; }
-                ServerPlayer target = p.server.getPlayerList().getPlayerByName(arg);
+                // "/bot jail prisoner Steve 10m" -> name + time (the rest)
+                String[] na = arg.split("\\s+", 2);
+                String who = na[0];
+                long time = na.length > 1 ? com.builderbot.brain.Jails.parseTime(na[1]) : 0;
+                if (na.length > 1 && time == 0) { tell.accept("I didn't understand the time \"" + na[1] + "\". Try 30s, 10m, 1h or 1h30m."); return 1; }
+                ServerPlayer target = p.server.getPlayerList().getPlayerByName(who);
                 if (target != null) {
-                    jail.prisoners.put(target.getUUID(), target.getGameProfile().getName());
-                    jails.changed();
-                    BlockPos cell = jail.cellFor(target.getUUID());
-                    target.teleportTo(p.server.getLevel(jail.dim), cell.getX() + 0.5, cell.getY(), cell.getZ() + 0.5, target.getYRot(), target.getXRot());
-                    var took = jails.strip(jail, target);
-                    target.sendSystemMessage(Component.literal("§6[Jail]§r " + p.getGameProfile().getName() + " locked you up for the skit. The guards will bring you back if you escape. Want out for real? Type /bot jail release me"));
-                    if (!took.isEmpty()) {
-                        target.sendSystemMessage(Component.literal("§6[Jail]§r Everything you had went into the evidence locker: " + com.builderbot.brain.Jails.summary(took) + ". You get it all back on release."));
-                        tell.accept("Searched " + target.getGameProfile().getName() + ": confiscated " + com.builderbot.brain.Jails.summary(took) + ".");
-                    }
-                    tell.accept(target.getGameProfile().getName() + " is locked up in cell " + (jail.cellOf.getOrDefault(target.getUUID(), 0) + 1) + ".");
+                    var took = jails.lockUp(jail, target, time);
+                    String len = time > 0 ? " for " + com.builderbot.brain.Jails.timeLeft(time) : " until released";
+                    target.sendSystemMessage(Component.literal("§6[Jail]§r " + p.getGameProfile().getName() + " locked you up" + len + ". You're in survival until you're out, and the guards will bring you back if you escape. Want out of the skit for real? Type /bot jail release me"));
+                    if (!took.isEmpty()) target.sendSystemMessage(Component.literal("§6[Jail]§r Everything you had went into the evidence locker: " + com.builderbot.brain.Jails.summary(took) + ". You get it all back on release."));
+                    tell.accept(target.getGameProfile().getName() + " is locked up in cell " + (jail.cellOf.getOrDefault(target.getUUID(), 0) + 1) + len + "."
+                            + " They're in survival until released.");
                     return 1;
                 }
-                BuilderBotEntity b = findBot(null, p, arg);
+                BuilderBotEntity b = findBot(null, p, who);
                 if (b != null && b.isOwner(p)) {
                     com.builderbot.brain.Roles.assign(b, com.builderbot.brain.Roles.Role.PRISONER, null);
                     BlockPos cell = jail.cellFor(b.getUUID());
@@ -1899,20 +1898,41 @@ public final class BotCommands {
                     tell.accept(b.getName().getString() + " is locked up.");
                     return 1;
                 }
-                tell.accept("No online player or bot of yours called \"" + arg + "\".");
+                tell.accept("No online player or bot of yours called \"" + who + "\".");
             }
             case "release", "free" -> {
                 ServerPlayer target = p.server.getPlayerList().getPlayerByName(arg);
                 java.util.UUID id = target != null ? target.getUUID() : jail.prisoners.entrySet().stream().filter(e -> e.getValue().equalsIgnoreCase(arg)).map(java.util.Map.Entry::getKey).findFirst().orElse(null);
-                if (id != null && jail.prisoners.remove(id) != null) { jail.cellOf.remove(id); jails.giveBack(jail, id, p.server.getPlayerList().getPlayer(id)); jails.changed(); tell.accept(arg + " is free to go (and got their things back)."); return 1; }
+                if (id != null && jail.prisoners.containsKey(id)) {
+                    var online = p.server.getPlayerList().getPlayer(id);
+                    if (online == null) { tell.accept(arg + " is offline. They'll be let out when they log in."); jail.releaseAt.put(id, 1L); jails.changed(); return 1; }
+                    jails.startRelease(p.server, jail, id, false);
+                    tell.accept(jail.escorts.containsKey(id) ? "A guard is on the way to let " + arg + " out." : arg + " is free to go (things and game mode restored).");
+                    return 1;
+                }
                 BuilderBotEntity b = findBot(null, p, arg);
                 if (b != null && "prisoner".equals(b.getRole())) { com.builderbot.brain.Roles.assign(b, null, null); tell.accept(b.getName().getString() + " is free to go."); return 1; }
                 tell.accept(arg + " isn't a prisoner here.");
             }
+            case "exit", "door", "gate" -> {
+                if (!jail.ready()) { tell.accept("Set the jail first."); return 1; }
+                jail.exit = p.blockPosition();
+                jails.changed();
+                tell.accept("Exit set: released prisoners are walked out here when there's no cell door to open.");
+            }
             case "info", "list", "status" -> {
                 if (!jail.ready()) { tell.accept("No jail yet. Stand at one corner and type /bot jail pos1, then the opposite corner /bot jail pos2."); return 1; }
                 StringBuilder sb = new StringBuilder("Jail " + jail.box().getXsize() + "x" + jail.box().getZsize() + ", " + jail.cells.size() + " cells. Prisoners: ");
-                sb.append(jail.prisoners.isEmpty() ? "none" : String.join(", ", jail.prisoners.values()));
+                if (jail.prisoners.isEmpty()) sb.append("none");
+                else {
+                    java.util.List<String> ps = new java.util.ArrayList<>();
+                    long now = System.currentTimeMillis();
+                    jail.prisoners.forEach((id, n) -> {
+                        Long until = jail.releaseAt.get(id);
+                        ps.add(n + (until != null && until > 1 ? " (" + com.builderbot.brain.Jails.timeLeft(until - now) + " left)" : " (until released)"));
+                    });
+                    sb.append(String.join(", ", ps));
+                }
                 int guards = 0, patrols = 0, cooks = 0;
                 for (net.minecraft.server.level.ServerLevel l : p.server.getAllLevels())
                     for (net.minecraft.world.entity.Entity e : l.getAllEntities())
@@ -1925,11 +1945,11 @@ public final class BotCommands {
                 tell.accept(sb.toString());
             }
             case "clear", "delete", "remove" -> {
-                for (var id : new java.util.ArrayList<>(jail.locker.keySet())) jails.giveBack(jail, id, p.server.getPlayerList().getPlayer(id));
-                if (!jail.locker.isEmpty()) { tell.accept("Some prisoners are offline; their things are left in the locker until you remove the jail when they're on."); return 1; }
+                for (var id : new java.util.ArrayList<>(jail.prisoners.keySet())) if (p.server.getPlayerList().getPlayer(id) != null) jails.finishRelease(p.server, jail, id, true);
+                if (!jail.prisoners.isEmpty()) { tell.accept("Some prisoners are offline; their things are left in the locker until you remove the jail when they're on."); return 1; }
                 jails.clear(p.getUUID()); tell.accept("Jail removed. All prisoners are free.");
             }
-            default -> tell.accept("Jail commands: pos1, pos2 (or here <radius>), cell, prisoner <name>, release <name>, info, clear. Prisoners can always type /bot jail release me.");
+            default -> tell.accept("Jail commands: pos1, pos2 (or here <radius>), cell, exit, prisoner <name> [time like 10m], release <name>, info, clear. Prisoners can always type /bot jail release me.");
         }
         return 1;
     }

@@ -27,6 +27,13 @@ public class Jails extends SavedData {
         public final Map<UUID, Integer> cellOf = new HashMap<>();
         /** The evidence locker: what was taken off each prisoner, handed back on release. */
         public final Map<UUID, List<net.minecraft.world.item.ItemStack>> locker = new HashMap<>();
+        /** Sentence end (epoch ms, 0 = until released), and what to restore on release. */
+        public final Map<UUID, Long> releaseAt = new HashMap<>();
+        public final Map<UUID, Boolean> wasOp = new HashMap<>();
+        public final Map<UUID, String> prevMode = new HashMap<>();
+        @Nullable public BlockPos exit;
+        /** Being let out by a guard right now (not saved): who -> when it started (game time). */
+        public final Map<UUID, Long> escorts = new HashMap<>();
 
         Jail(UUID owner) { this.owner = owner; }
 
@@ -54,6 +61,7 @@ public class Jails extends SavedData {
             t.putString("Dim", dim.location().toString());
             if (a != null) t.putLong("A", a.asLong());
             if (b != null) t.putLong("B", b.asLong());
+            if (exit != null) t.putLong("Exit", exit.asLong());
             ListTag c = new ListTag();
             for (BlockPos p : cells) c.add(LongTag.valueOf(p.asLong()));
             t.put("Cells", c);
@@ -66,6 +74,9 @@ public class Jails extends SavedData {
                 ListTag items = new ListTag();
                 for (var st : locker.getOrDefault(id, List.of())) items.add(st.save(new CompoundTag()));
                 x.put("Locker", items);
+                x.putLong("ReleaseAt", releaseAt.getOrDefault(id, 0L));
+                x.putBoolean("WasOp", wasOp.getOrDefault(id, false));
+                x.putString("PrevMode", prevMode.getOrDefault(id, ""));
                 pr.add(x);
             });
             t.put("Prisoners", pr);
@@ -77,6 +88,7 @@ public class Jails extends SavedData {
             j.dim = ResourceKey.create(Registries.DIMENSION, new ResourceLocation(t.getString("Dim")));
             if (t.contains("A")) j.a = BlockPos.of(t.getLong("A"));
             if (t.contains("B")) j.b = BlockPos.of(t.getLong("B"));
+            if (t.contains("Exit")) j.exit = BlockPos.of(t.getLong("Exit"));
             for (Tag x : t.getList("Cells", Tag.TAG_LONG)) j.cells.add(BlockPos.of(((LongTag) x).getAsLong()));
             for (Tag x : t.getList("Prisoners", Tag.TAG_COMPOUND)) {
                 CompoundTag c = (CompoundTag) x;
@@ -86,6 +98,9 @@ public class Jails extends SavedData {
                 List<net.minecraft.world.item.ItemStack> items = new ArrayList<>();
                 for (Tag it : c.getList("Locker", Tag.TAG_COMPOUND)) items.add(net.minecraft.world.item.ItemStack.of((CompoundTag) it));
                 if (!items.isEmpty()) j.locker.put(id, items);
+                if (c.getLong("ReleaseAt") > 0) j.releaseAt.put(id, c.getLong("ReleaseAt"));
+                if (c.getBoolean("WasOp")) j.wasOp.put(id, true);
+                if (!c.getString("PrevMode").isEmpty()) j.prevMode.put(id, c.getString("PrevMode"));
             }
             return j;
         }
@@ -161,7 +176,74 @@ public class Jails extends SavedData {
         return sb.toString();
     }
 
+    // ---------------------------------------------------------------- lock-up and release
+
+    /** "10m", "30s", "1h30m", "2 minutes", "90" (minutes) -> milliseconds; 0 = no time limit. */
+    public static long parseTime(String s) {
+        s = s.toLowerCase(Locale.ROOT).replace(" ", "");
+        if (s.isEmpty()) return 0;
+        if (s.matches("\\d+")) return Long.parseLong(s) * 60_000L;
+        long total = 0;
+        var m = java.util.regex.Pattern.compile("(\\d+)(h|hr|hrs|hours?|m|min|mins|minutes?|s|sec|secs|seconds?|d|days?)").matcher(s);
+        while (m.find()) {
+            long n = Long.parseLong(m.group(1));
+            char u = m.group(2).charAt(0);
+            total += n * (u == 'd' ? 86_400_000L : u == 'h' ? 3_600_000L : u == 'm' ? 60_000L : 1_000L);
+        }
+        return total;
+    }
+
+    public static String timeLeft(long ms) {
+        long sec = Math.max(0, ms / 1000);
+        return sec >= 3600 ? String.format("%d:%02d:%02d", sec / 3600, sec / 60 % 60, sec % 60) : String.format("%d:%02d", sec / 60, sec % 60);
+    }
+
+    /** Lock a player up: cell, empty pockets, survival (op status is left alone). timeMs 0 = until released. */
+    public List<net.minecraft.world.item.ItemStack> lockUp(Jail j, net.minecraft.server.level.ServerPlayer target, long timeMs) {
+        var server = target.server;
+        j.prisoners.put(target.getUUID(), target.getGameProfile().getName());
+        if (timeMs > 0) j.releaseAt.put(target.getUUID(), System.currentTimeMillis() + timeMs); else j.releaseAt.remove(target.getUUID());
+        if (!j.prevMode.containsKey(target.getUUID())) j.prevMode.put(target.getUUID(), target.gameMode.getGameModeForPlayer().getName());
+        target.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+        BlockPos cell = j.cellFor(target.getUUID());
+        target.teleportTo(server.getLevel(j.dim), cell.getX() + 0.5, cell.getY(), cell.getZ() + 0.5, target.getYRot(), target.getXRot());
+        var took = strip(j, target);
+        setDirty();
+        return took;
+    }
+
+    /** Begin letting someone out: a guard walks over and opens the cell (or straight away if there's no guard). */
+    public void startRelease(MinecraftServer server, Jail j, UUID who, boolean now) {
+        if (!j.prisoners.containsKey(who)) return;
+        var p = server.getPlayerList().getPlayer(who);
+        if (p == null) return; // stays locked up until they're online
+        if (!now && Roles.nearestGuard(server, j, p) != null) { j.escorts.putIfAbsent(who, server.overworld().getGameTime()); return; }
+        finishRelease(server, j, who, true);
+    }
+
+    /** They're out: off the list, things back, op and game mode back. */
+    public void finishRelease(MinecraftServer server, Jail j, UUID who, boolean toExit) {
+        var p = server.getPlayerList().getPlayer(who);
+        String name = j.prisoners.remove(who);
+        j.cellOf.remove(who);
+        j.releaseAt.remove(who);
+        j.escorts.remove(who);
+        if (p != null) {
+            giveBack(j, who, p);
+            String mode = j.prevMode.remove(who);
+            var gt = mode == null ? null : net.minecraft.world.level.GameType.byName(mode, null);
+            if (gt != null) p.setGameMode(gt);
+            j.wasOp.remove(who); // (op status is never changed by the jail)
+            if (toExit && j.exit != null) p.teleportTo(server.getLevel(j.dim), j.exit.getX() + 0.5, j.exit.getY(), j.exit.getZ() + 0.5, p.getYRot(), p.getXRot());
+            p.sendSystemMessage(net.minecraft.network.chat.Component.literal("§6[Jail]§r You're free! Your things" + (gt != null ? ", game mode" : "")
+                    + (name != null ? "" : "") + " are back to normal."));
+        }
+        setDirty();
+    }
+
     /** Every jail a player is a prisoner in (so they can release themselves). */
+    public Collection<Jail> all() { return jails.values(); }
+
     public List<Jail> holding(UUID player) {
         return jails.values().stream().filter(j -> j.prisoners.containsKey(player)).toList();
     }
