@@ -735,4 +735,57 @@ public class BotGameTests {
         jails.clear(owner);
         h.succeed();
     }
+
+    @GameTest(template = "arena", batch = "jail_areas", timeoutTicks = 200)
+    public static void jailAreasAndModes(GameTestHelper h) {
+        UUID owner = UUID.randomUUID();
+        var j = jail(h, owner);                                   // jail box 4..12, cell at 8,8
+        j.a = h.absolutePos(at(2, 0, 2)); j.b = h.absolutePos(at(30, 5, 30));
+        j.zones.put("cafeteria", new BlockPos[]{h.absolutePos(at(20, 0, 4)), h.absolutePos(at(26, 0, 10))});
+        j.zones.put("yard", new BlockPos[]{h.absolutePos(at(4, 0, 20)), h.absolutePos(at(14, 0, 28))});
+        j.zones.put("solitary", new BlockPos[]{h.absolutePos(at(26, 0, 26)), h.absolutePos(at(28, 0, 28))});
+        UUID con = UUID.randomUUID();
+        j.prisoners.put(con, "Con");
+        var L = h.getLevel();
+        java.util.function.Function<BlockPos, net.minecraft.world.phys.Vec3> v = r -> h.absoluteVec(net.minecraft.world.phys.Vec3.atBottomCenterOf(r));
+        long late = Long.MAX_VALUE / 2;
+        j.mode = "lockdown"; j.graceUntil = 0;
+        check(h, j.allowed(con, L, v.apply(at(8, 0, 8)), late), "lockdown: own cell should be fine");
+        check(h, !j.allowed(con, L, v.apply(at(23, 0, 7)), late), "lockdown: cafeteria should be out of bounds");
+        j.mode = "dinner";
+        check(h, j.allowed(con, L, v.apply(at(23, 0, 7)), late), "dinner: cafeteria should be fine");
+        check(h, !j.allowed(con, L, v.apply(at(9, 0, 24)), late), "dinner: yard should be out of bounds");
+        check(h, j.placeFor(con).equals(j.spotIn("cafeteria")), "dinner: stragglers go to the cafeteria");
+        j.mode = "yard";
+        check(h, j.allowed(con, L, v.apply(at(9, 0, 24)), late), "yard time: yard should be fine");
+        j.graceUntil = late + 10;
+        check(h, j.allowed(con, L, v.apply(at(23, 0, 7)), late), "during the minute after a change, anywhere inside is fine");
+        j.graceUntil = 0;
+        j.solitary.put(con, System.currentTimeMillis() + 60_000);
+        check(h, !j.allowed(con, L, v.apply(at(9, 0, 24)), late) && j.allowed(con, L, v.apply(at(27, 0, 27)), late), "solitary: only the solitary area");
+        check(h, !j.allowed(con, L, v.apply(at(40, 0, 40)), late), "outside the walls is escaping");
+        check(h, com.builderbot.brain.Jails.scheduledMode(2000).equals("yard") && com.builderbot.brain.Jails.scheduledMode(11500).equals("dinner")
+                && com.builderbot.brain.Jails.scheduledMode(18000).equals("lockdown"), "schedule wrong");
+        com.builderbot.brain.Jails.get(L.getServer()).clear(owner);
+        h.succeed();
+    }
+
+    @GameTest(template = "arena", batch = "jail_doors", timeoutTicks = 300)
+    public static void cellDoorsOpenForYardAndShutAtLockdown(GameTestHelper h) {
+        UUID owner = UUID.randomUUID();
+        var j = jail(h, owner);
+        BlockPos d = at(8, 0, 10);
+        h.setBlock(d.below(), Blocks.STONE);
+        h.setBlock(d, Blocks.IRON_DOOR.defaultBlockState().setValue(net.minecraft.world.level.block.DoorBlock.HALF, net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER));
+        h.setBlock(d.above(), Blocks.IRON_DOOR.defaultBlockState().setValue(net.minecraft.world.level.block.DoorBlock.HALF, net.minecraft.world.level.block.state.properties.DoubleBlockHalf.UPPER));
+        var jails = com.builderbot.brain.Jails.get(h.getLevel().getServer());
+        jails.setMode(h.getLevel().getServer(), j, "yard");
+        check(h, h.getBlockState(d).getValue(net.minecraft.world.level.block.DoorBlock.OPEN), "cell door didn't open for yard time");
+        jails.setMode(h.getLevel().getServer(), j, "lockdown");
+        j.graceUntil = 0; // skip the minute
+        h.succeedWhen(() -> {
+            check(h, !h.getBlockState(d).getValue(net.minecraft.world.level.block.DoorBlock.OPEN), "cell door didn't shut at lockdown");
+            jails.clear(owner);
+        });
+    }
 }

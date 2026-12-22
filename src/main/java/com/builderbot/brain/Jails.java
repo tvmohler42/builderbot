@@ -32,6 +32,17 @@ public class Jails extends SavedData {
         public final Map<UUID, Boolean> wasOp = new HashMap<>();
         public final Map<UUID, String> prevMode = new HashMap<>();
         @Nullable public BlockPos exit;
+        /** Areas inside the jail ("yard", "cafeteria", "solitary"...): name -> two corners (second may be unset yet). */
+        public final LinkedHashMap<String, BlockPos[]> zones = new LinkedHashMap<>();
+        /** What prisoners should be doing: lockdown (in cells), yard, dinner, free. */
+        public String mode = "lockdown";
+        /** Follow the Minecraft clock: yard by day, meals at noon and dusk, lockdown at night. */
+        public boolean schedule = false;
+        /** Solitary sentences (epoch ms end; Long.MAX_VALUE = until let out). */
+        public final Map<UUID, Long> solitary = new HashMap<>();
+        /** After the mode changes, prisoners have a minute to get where they should be (game time; not saved). */
+        public long graceUntil = 0;
+        public boolean closePending = false;
         /** Being let out by a guard right now (not saved): who -> when it started (game time). */
         public final Map<UUID, Long> escorts = new HashMap<>();
 
@@ -55,6 +66,54 @@ public class Jails extends SavedData {
             return cells.get(Math.floorMod(i, cells.size()));
         }
 
+        /** An area's box, if both corners are set. */
+        @Nullable
+        public AABB zone(String name) {
+            BlockPos[] ab = zones.get(name);
+            if (ab == null || ab[0] == null || ab[1] == null) return null;
+            return new AABB(Math.min(ab[0].getX(), ab[1].getX()), Math.min(ab[0].getY(), ab[1].getY()) - 1, Math.min(ab[0].getZ(), ab[1].getZ()),
+                    Math.max(ab[0].getX(), ab[1].getX()) + 1, Math.max(ab[0].getY(), ab[1].getY()) + 3, Math.max(ab[0].getZ(), ab[1].getZ()) + 1);
+        }
+
+        /** A spot to stand in an area (middle, on its floor). */
+        @Nullable
+        public BlockPos spotIn(String name) {
+            BlockPos[] ab = zones.get(name);
+            AABB z = zone(name);
+            if (z == null) return null;
+            return BlockPos.containing(z.getCenter().x, Math.min(ab[0].getY(), ab[1].getY()), z.getCenter().z);
+        }
+
+        public boolean inSolitary(UUID who) {
+            Long t = solitary.get(who);
+            return t != null && System.currentTimeMillis() < t;
+        }
+
+        /** Where this prisoner is meant to be right now, for the guards to bring them back to. */
+        public BlockPos placeFor(UUID who) {
+            if (inSolitary(who)) { BlockPos s = spotIn("solitary"); return s != null ? s : cellFor(who); }
+            if (mode.equals("dinner")) { BlockPos s = spotIn("cafeteria"); if (s != null) return s; }
+            if (mode.equals("yard")) { BlockPos s = spotIn("yard"); if (s != null) return s; }
+            return cellFor(who);
+        }
+
+        private boolean nearCell(UUID who, net.minecraft.world.phys.Vec3 v) {
+            BlockPos c = cellFor(who);
+            double dx = v.x - (c.getX() + 0.5), dz = v.z - (c.getZ() + 0.5);
+            return dx * dx + dz * dz <= 3.5 * 3.5 && Math.abs(v.y - c.getY()) <= 2.5;
+        }
+
+        /** Is this prisoner where they're allowed to be? (Outside the jail = escaping; inside but wrong place = out of bounds.) */
+        public boolean allowed(UUID who, Level l, net.minecraft.world.phys.Vec3 v, long gameTime) {
+            if (!inside(l, v)) return false;
+            if (inSolitary(who)) { AABB s = zone("solitary"); return s != null ? s.contains(v) : nearCell(who, v); }
+            if (gameTime < graceUntil || mode.equals("free")) return true;
+            if (nearCell(who, v)) return true;
+            if (mode.equals("dinner")) { AABB c = zone("cafeteria"); return c == null || c.contains(v); }
+            if (mode.equals("yard")) { AABB y = zone("yard"); return y == null || y.contains(v); }
+            return false; // lockdown: in your cell
+        }
+
         CompoundTag save() {
             CompoundTag t = new CompoundTag();
             t.putUUID("Owner", owner);
@@ -62,6 +121,11 @@ public class Jails extends SavedData {
             if (a != null) t.putLong("A", a.asLong());
             if (b != null) t.putLong("B", b.asLong());
             if (exit != null) t.putLong("Exit", exit.asLong());
+            t.putString("Mode", mode);
+            t.putBoolean("Schedule", schedule);
+            CompoundTag zs = new CompoundTag();
+            zones.forEach((n, ab) -> { long[] v = {ab[0] == null ? Long.MIN_VALUE : ab[0].asLong(), ab[1] == null ? Long.MIN_VALUE : ab[1].asLong()}; zs.putLongArray(n, v); });
+            t.put("Zones", zs);
             ListTag c = new ListTag();
             for (BlockPos p : cells) c.add(LongTag.valueOf(p.asLong()));
             t.put("Cells", c);
@@ -77,6 +141,7 @@ public class Jails extends SavedData {
                 x.putLong("ReleaseAt", releaseAt.getOrDefault(id, 0L));
                 x.putBoolean("WasOp", wasOp.getOrDefault(id, false));
                 x.putString("PrevMode", prevMode.getOrDefault(id, ""));
+                x.putLong("Solitary", solitary.getOrDefault(id, 0L));
                 pr.add(x);
             });
             t.put("Prisoners", pr);
@@ -89,6 +154,13 @@ public class Jails extends SavedData {
             if (t.contains("A")) j.a = BlockPos.of(t.getLong("A"));
             if (t.contains("B")) j.b = BlockPos.of(t.getLong("B"));
             if (t.contains("Exit")) j.exit = BlockPos.of(t.getLong("Exit"));
+            if (t.contains("Mode")) j.mode = t.getString("Mode");
+            j.schedule = t.getBoolean("Schedule");
+            CompoundTag zs = t.getCompound("Zones");
+            for (String n : zs.getAllKeys()) {
+                long[] v = zs.getLongArray(n);
+                if (v.length == 2) j.zones.put(n, new BlockPos[]{v[0] == Long.MIN_VALUE ? null : BlockPos.of(v[0]), v[1] == Long.MIN_VALUE ? null : BlockPos.of(v[1])});
+            }
             for (Tag x : t.getList("Cells", Tag.TAG_LONG)) j.cells.add(BlockPos.of(((LongTag) x).getAsLong()));
             for (Tag x : t.getList("Prisoners", Tag.TAG_COMPOUND)) {
                 CompoundTag c = (CompoundTag) x;
@@ -101,6 +173,7 @@ public class Jails extends SavedData {
                 if (c.getLong("ReleaseAt") > 0) j.releaseAt.put(id, c.getLong("ReleaseAt"));
                 if (c.getBoolean("WasOp")) j.wasOp.put(id, true);
                 if (!c.getString("PrevMode").isEmpty()) j.prevMode.put(id, c.getString("PrevMode"));
+                if (c.getLong("Solitary") > 0) j.solitary.put(id, c.getLong("Solitary"));
             }
             return j;
         }
@@ -231,6 +304,7 @@ public class Jails extends SavedData {
         j.cellOf.remove(who);
         j.releaseAt.remove(who);
         j.escorts.remove(who);
+        j.solitary.remove(who);
         if (p != null) {
             giveBack(j, who, p);
             String mode = j.prevMode.remove(who);
@@ -242,6 +316,61 @@ public class Jails extends SavedData {
                     + (name != null ? "" : "") + " are back to normal."));
         }
         setDirty();
+    }
+
+    /** Change what prisoners should be doing: announce it, open or shut the cell doors, give them a minute to move. */
+    public void setMode(MinecraftServer server, Jail j, String mode) {
+        var lvl = server.getLevel(j.dim);
+        if (lvl == null) return;
+        j.mode = mode;
+        j.graceUntil = lvl.getGameTime() + 1200;
+        setDirty();
+        String msg = switch (mode) {
+            case "yard" -> "Yard time! Cell doors are open. Everybody outside.";
+            case "dinner" -> "Chow time! Cell doors are open. Everybody to the cafeteria.";
+            case "free" -> "Free time. You can go anywhere inside the walls.";
+            default -> "LOCKDOWN! Back to your cells. You have one minute.";
+        };
+        if (!j.cells.isEmpty()) {
+            if (mode.equals("lockdown")) j.closePending = true; // shut the doors when the minute is up
+            else { j.closePending = false; Roles.setDoors(lvl, null, j.cells, true, false, 6); }
+        }
+        // the closest guard shouts it; everyone in and around the jail sees it
+        var guard = lvl.getEntitiesOfClass(com.builderbot.BuilderBotEntity.class, j.box().inflate(48),
+                b -> b.isAlive() && Objects.equals(b.getOwner(), j.owner) && ("guard".equals(b.getRole()) || "warden".equals(b.getRole()))).stream().findFirst().orElse(null);
+        if (guard != null) Roles.speak(guard, msg);
+        else for (var p : lvl.players()) if (j.box().inflate(48).contains(p.position()))
+            p.sendSystemMessage(net.minecraft.network.chat.Component.literal("§6[Jail]§r " + msg));
+        lvl.playSound(null, BlockPos.containing(j.box().getCenter()), net.minecraft.sounds.SoundEvents.BELL_BLOCK, net.minecraft.sounds.SoundSource.BLOCKS, 3, 1);
+    }
+
+    /** Send a prisoner to solitary (timeMs 0 = until let out). */
+    public void toSolitary(Jail j, net.minecraft.server.level.ServerPlayer p, long timeMs) {
+        j.solitary.put(p.getUUID(), timeMs > 0 ? System.currentTimeMillis() + timeMs : Long.MAX_VALUE);
+        BlockPos s = j.placeFor(p.getUUID());
+        p.teleportTo(p.server.getLevel(j.dim), s.getX() + 0.5, s.getY(), s.getZ() + 0.5, p.getYRot(), p.getXRot());
+        setDirty();
+    }
+
+    /** Solitary over: back to their normal cell. */
+    public void endSolitary(Jail j, UUID who, @Nullable net.minecraft.server.level.ServerPlayer p) {
+        j.solitary.remove(who);
+        if (p != null) {
+            BlockPos c = j.placeFor(who);
+            p.teleportTo(p.server.getLevel(j.dim), c.getX() + 0.5, c.getY(), c.getZ() + 0.5, p.getYRot(), p.getXRot());
+            p.sendSystemMessage(net.minecraft.network.chat.Component.literal("§6[Jail]§r Solitary's over. Back with everyone else."));
+        }
+        setDirty();
+    }
+
+    /** The schedule: yard by day, lunch at noon, dinner at dusk, lockdown at night. */
+    public static String scheduledMode(long dayTime) {
+        long t = Math.floorMod(dayTime, 24000L);
+        if (t >= 1000 && t < 5000) return "yard";
+        if (t >= 5000 && t < 6500) return "dinner"; // lunch
+        if (t >= 6500 && t < 11000) return "yard";
+        if (t >= 11000 && t < 12500) return "dinner";
+        return "lockdown";
     }
 
     /** Every jail a player is a prisoner in (so they can release themselves). */

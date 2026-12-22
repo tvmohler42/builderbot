@@ -1914,6 +1914,69 @@ public final class BotCommands {
                 if (b != null && "prisoner".equals(b.getRole())) { com.builderbot.brain.Roles.assign(b, null, null); tell.accept(b.getName().getString() + " is free to go."); return 1; }
                 tell.accept(arg + " isn't a prisoner here.");
             }
+            case "zone", "area" -> {
+                // "/bot jail zone yard pos1", "... pos2", "... remove"
+                if (!jail.ready()) { tell.accept("Set the jail first."); return 1; }
+                String[] z = arg.toLowerCase(java.util.Locale.ROOT).split("\\s+");
+                if (z.length < 2) { tell.accept("Usage: /bot jail zone <yard|cafeteria|solitary|name> pos1 / pos2 / remove"); return 1; }
+                String name = z[0].equals("cafe") || z[0].equals("canteen") || z[0].equals("mess") ? "cafeteria" : z[0].equals("solitary_confinement") || z[0].equals("hole") ? "solitary" : z[0];
+                BlockPos[] ab = jail.zones.computeIfAbsent(name, k -> new BlockPos[2]);
+                switch (z[1]) {
+                    case "pos1", "corner1", "1" -> { ab[0] = p.blockPosition(); tell.accept(name + ": first corner set. Now the opposite corner: /bot jail zone " + name + " pos2"); }
+                    case "pos2", "corner2", "2" -> {
+                        ab[1] = p.blockPosition();
+                        var box = jail.zone(name);
+                        tell.accept(box == null ? name + ": second corner set; now set pos1." : name + " area set (" + (int) box.getXsize() + " x " + (int) box.getZsize() + ").");
+                    }
+                    case "remove", "delete", "clear" -> { jail.zones.remove(name); tell.accept(name + " area removed."); }
+                    default -> tell.accept("Usage: /bot jail zone " + name + " pos1 / pos2 / remove");
+                }
+                jails.changed();
+            }
+            case "zones", "areas" -> tell.accept(jail.zones.isEmpty() ? "No areas yet. Try: /bot jail zone yard pos1 (and pos2), same for cafeteria and solitary."
+                    : "Areas: " + String.join(", ", jail.zones.keySet().stream().map(n -> n + (jail.zone(n) == null ? " (unfinished)" : "")).toList()) + ".");
+            case "mode", "time", "lockdown", "yard", "dinner", "lunch", "chow", "breakfast", "recess" -> {
+                if (!jail.ready()) { tell.accept("Set the jail first."); return 1; }
+                String m = (verb.equals("mode") || verb.equals("time") ? arg : verb).toLowerCase(java.util.Locale.ROOT).replace(" time", "").trim();
+                m = switch (m) {
+                    case "lockdown", "lock", "cells", "night", "bed", "lights out" -> "lockdown";
+                    case "yard", "recess", "outside", "exercise" -> "yard";
+                    case "dinner", "lunch", "chow", "breakfast", "food", "meal", "cafeteria" -> "dinner";
+                    case "free", "open" -> "free";
+                    default -> "";
+                };
+                if (m.isEmpty()) { tell.accept("Modes: lockdown, yard, dinner, free. For example: /bot jail mode dinner"); return 1; }
+                if (jail.schedule) { jail.schedule = false; tell.accept("Automatic schedule turned off (you took over)."); }
+                jails.setMode(p.server, jail, m);
+                tell.accept("Jail is now in " + m + " mode." + (m.equals("dinner") && jail.zone("cafeteria") == null ? " Tip: mark the cafeteria area so guards know where dinner is: /bot jail zone cafeteria pos1/pos2." : "")
+                        + (m.equals("yard") && jail.zone("yard") == null ? " Tip: mark the yard: /bot jail zone yard pos1/pos2." : ""));
+            }
+            case "schedule", "clock", "routine" -> {
+                boolean on = !arg.equalsIgnoreCase("off");
+                jail.schedule = on;
+                jails.changed();
+                tell.accept(on ? "Automatic prison day ON: yard in the morning, lunch at noon, yard in the afternoon, dinner at dusk, lockdown at night (follows the Minecraft clock)."
+                        : "Automatic schedule OFF. Use /bot jail mode <lockdown|yard|dinner|free>.");
+            }
+            case "solitary", "hole" -> {
+                if (!jail.ready()) { tell.accept("Set the jail first."); return 1; }
+                String[] na = arg.split("\\s+", 2);
+                if (na[0].equalsIgnoreCase("release") || na[0].equalsIgnoreCase("end") || na[0].equalsIgnoreCase("out")) {
+                    String who = na.length > 1 ? na[1] : "";
+                    ServerPlayer t = p.server.getPlayerList().getPlayerByName(who);
+                    if (t == null || !jail.solitary.containsKey(t.getUUID())) { tell.accept(who + " isn't in solitary."); return 1; }
+                    jails.endSolitary(jail, t.getUUID(), t);
+                    tell.accept(who + " is out of solitary.");
+                    return 1;
+                }
+                ServerPlayer t = p.server.getPlayerList().getPlayerByName(na[0]);
+                if (t == null || !jail.prisoners.containsKey(t.getUUID())) { tell.accept("Only prisoners can go to solitary. Lock them up first: /bot jail prisoner " + na[0]); return 1; }
+                long time = na.length > 1 ? com.builderbot.brain.Jails.parseTime(na[1]) : 0;
+                jails.toSolitary(jail, t, time);
+                String len = time > 0 ? " for " + com.builderbot.brain.Jails.timeLeft(time) : " until you let them out (/bot jail solitary release " + t.getGameProfile().getName() + ")";
+                t.sendSystemMessage(Component.literal("§6[Jail]§r You've been sent to solitary confinement" + (time > 0 ? " for " + com.builderbot.brain.Jails.timeLeft(time) : "") + "."));
+                tell.accept(t.getGameProfile().getName() + " is in solitary" + len + "." + (jail.zone("solitary") == null ? " (No solitary area marked, so they're kept in their cell. Mark one: /bot jail zone solitary pos1/pos2.)" : ""));
+            }
             case "exit", "door", "gate" -> {
                 if (!jail.ready()) { tell.accept("Set the jail first."); return 1; }
                 jail.exit = p.blockPosition();
@@ -1922,14 +1985,15 @@ public final class BotCommands {
             }
             case "info", "list", "status" -> {
                 if (!jail.ready()) { tell.accept("No jail yet. Stand at one corner and type /bot jail pos1, then the opposite corner /bot jail pos2."); return 1; }
-                StringBuilder sb = new StringBuilder("Jail " + jail.box().getXsize() + "x" + jail.box().getZsize() + ", " + jail.cells.size() + " cells. Prisoners: ");
+                StringBuilder sb = new StringBuilder("Jail " + (int) jail.box().getXsize() + "x" + (int) jail.box().getZsize() + ", " + jail.cells.size() + " cells, mode: " + jail.mode
+                        + (jail.schedule ? " (automatic schedule)" : "") + ", areas: " + (jail.zones.isEmpty() ? "none" : String.join(", ", jail.zones.keySet())) + ". Prisoners: ");
                 if (jail.prisoners.isEmpty()) sb.append("none");
                 else {
                     java.util.List<String> ps = new java.util.ArrayList<>();
                     long now = System.currentTimeMillis();
                     jail.prisoners.forEach((id, n) -> {
                         Long until = jail.releaseAt.get(id);
-                        ps.add(n + (until != null && until > 1 ? " (" + com.builderbot.brain.Jails.timeLeft(until - now) + " left)" : " (until released)"));
+                        ps.add(n + (jail.inSolitary(id) ? " [SOLITARY]" : "") + (until != null && until > 1 ? " (" + com.builderbot.brain.Jails.timeLeft(until - now) + " left)" : " (until released)"));
                     });
                     sb.append(String.join(", ", ps));
                 }
@@ -1949,7 +2013,7 @@ public final class BotCommands {
                 if (!jail.prisoners.isEmpty()) { tell.accept("Some prisoners are offline; their things are left in the locker until you remove the jail when they're on."); return 1; }
                 jails.clear(p.getUUID()); tell.accept("Jail removed. All prisoners are free.");
             }
-            default -> tell.accept("Jail commands: pos1, pos2 (or here <radius>), cell, exit, prisoner <name> [time like 10m], release <name>, info, clear. Prisoners can always type /bot jail release me.");
+            default -> tell.accept("Jail commands: pos1, pos2 (or here <radius>), cell, exit, zone <yard|cafeteria|solitary> pos1/pos2, mode <lockdown|yard|dinner|free>, schedule on/off, prisoner <name> [time], solitary <name> [time], release <name>, info, clear. Prisoners can always type /bot jail release me.");
         }
         return 1;
     }

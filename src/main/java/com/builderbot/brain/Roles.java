@@ -220,8 +220,9 @@ public final class Roles {
     static boolean catchEscapees(BuilderBotEntity bot, Jails.Jail jail) {
         net.minecraft.world.entity.LivingEntity runner = null;
         double best = 96 * 96;
+        long gt = bot.level().getGameTime();
         for (var p : prisoners(bot, jail)) {
-            if (jail.inside(p.level(), p.position())) continue;
+            if (inPlace(jail, p, gt)) continue;
             if (p.level() != bot.level()) {
                 if (shoutOnce(p.getUUID(), bot)) speak(bot, "Prisoner " + p.getName().getString() + " has escaped to another dimension! Sound the alarm!");
                 continue;
@@ -231,7 +232,10 @@ public final class Roles {
         }
         if (runner == null) return false;
         stand(bot);
-        if (shoutOnce(runner.getUUID(), bot)) speak(bot, "Hey! " + runner.getName().getString() + " is escaping! Stop right there!");
+        if (shoutOnce(runner.getUUID(), bot)) speak(bot, jail.inside(runner.level(), runner.position())
+                ? runner.getName().getString() + "! You're not supposed to be there. " + (jail.inSolitary(runner.getUUID()) ? "Back to solitary."
+                    : jail.mode.equals("dinner") ? "It's chow time, cafeteria. Now." : jail.mode.equals("yard") ? "Yard time. Outside." : "Lockdown! Back to your cell.")
+                : "Hey! " + runner.getName().getString() + " is escaping! Stop right there!");
         if (best > 2.5 * 2.5) {
             CHASE.put(bot.getUUID(), runner.getUUID()); // fly after them, every tick (chaseTick)
             return true;
@@ -252,7 +256,7 @@ public final class Roles {
         net.minecraft.world.entity.LivingEntity runner = server.getPlayerList().getPlayer(who);
         if (runner == null && bot.level() instanceof ServerLevel sl && sl.getEntity(who) instanceof net.minecraft.world.entity.LivingEntity le) runner = le;
         boolean stillPrisoner = jail != null && runner != null && (jail.prisoners.containsKey(who) || (runner instanceof BuilderBotEntity rb && "prisoner".equals(rb.getRole())));
-        if (!stillPrisoner || !runner.isAlive() || runner.level() != bot.level() || jail.inside(runner.level(), runner.position()) || bot.distanceToSqr(runner) > 160 * 160) {
+        if (!stillPrisoner || !runner.isAlive() || runner.level() != bot.level() || inPlace(jail, runner, bot.level().getGameTime()) || bot.distanceToSqr(runner) > 160 * 160) {
             CHASE.remove(bot.getUUID());
             bot.botBrain().land();
             return false;
@@ -269,12 +273,20 @@ public final class Roles {
     }
 
     /** Grab an escapee and put them back in their cell. */
+    /** Players follow the schedule (cell / yard / cafeteria / solitary); prisoner bots just mustn't leave the jail. */
+    static boolean inPlace(Jails.Jail jail, net.minecraft.world.entity.LivingEntity p, long gameTime) {
+        if (p instanceof BuilderBotEntity) return jail.inside(p.level(), p.position());
+        return jail.allowed(p.getUUID(), p.level(), p.position(), gameTime);
+    }
+
     static void capture(BuilderBotEntity bot, Jails.Jail jail, net.minecraft.world.entity.LivingEntity runner) {
         BlockPos cell = runner instanceof BuilderBotEntity pb && pb.getPost() != null && jail.inside(bot.level(), net.minecraft.world.phys.Vec3.atBottomCenterOf(pb.getPost()))
-                ? pb.getPost() : jail.cellFor(runner.getUUID());
+                ? pb.getPost() : jail.placeFor(runner.getUUID());
+        String where = runner instanceof BuilderBotEntity || cell.equals(jail.cellFor(runner.getUUID())) ? "Back in your cell."
+                : jail.inSolitary(runner.getUUID()) ? "Back to solitary." : jail.mode.equals("dinner") ? "Cafeteria. Eat." : "Out to the yard.";
         if (runner instanceof ServerPlayer sp) sp.teleportTo((net.minecraft.server.level.ServerLevel) bot.level(), cell.getX() + 0.5, cell.getY(), cell.getZ() + 0.5, sp.getYRot(), sp.getXRot());
         else runner.teleportTo(cell.getX() + 0.5, cell.getY(), cell.getZ() + 0.5);
-        speak(bot, "Nice try, " + runner.getName().getString() + ". Back in your cell.");
+        speak(bot, (jail.inside(runner.level(), runner.position()) ? "Come on, " : "Nice try, ") + runner.getName().getString() + ". " + where);
         SHOUTED.remove(runner.getUUID());
     }
 
@@ -315,25 +327,36 @@ public final class Roles {
     public static final List<Object[]> TO_CLOSE = new ArrayList<>();
 
     /** Open the doors, trapdoors and gates around a cell. Returns how many. */
-    static int openCell(BuilderBotEntity bot, BlockPos cell, BlockPos prisoner) {
+    static int openCell(BuilderBotEntity bot, BlockPos cell, BlockPos prisoner) { return openDoors(bot.level(), bot, List.of(cell, prisoner), true); }
+
+    /** Open (or close) the doors, trapdoors and gates around some spots. autoClose = shut them again in 15 s. */
+    public static int openDoors(net.minecraft.world.level.Level lvl, @Nullable net.minecraft.world.entity.Entity who, List<BlockPos> spots, boolean autoClose) {
+        return setDoors(lvl, who, spots, true, autoClose);
+    }
+
+    public static int setDoors(net.minecraft.world.level.Level lvl, @Nullable net.minecraft.world.entity.Entity who, List<BlockPos> spots, boolean open, boolean autoClose) {
+        return setDoors(lvl, who, spots, open, autoClose, 3);
+    }
+
+    public static int setDoors(net.minecraft.world.level.Level lvl, @Nullable net.minecraft.world.entity.Entity who, List<BlockPos> spots, boolean open, boolean autoClose, int r) {
         int n = 0;
-        var lvl = bot.level();
         var done = new HashSet<BlockPos>();
-        for (BlockPos centre : List.of(cell, prisoner))
-            for (BlockPos q : BlockPos.betweenClosed(centre.offset(-3, -1, -3), centre.offset(3, 2, 3))) {
+        for (BlockPos centre : spots)
+            for (BlockPos q : BlockPos.betweenClosed(centre.offset(-r, -1, -r), centre.offset(r, 2, r))) {
+                if (q.distManhattan(centre) > r + 2) continue;
                 BlockState st = lvl.getBlockState(q);
                 if (!st.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.OPEN) || done.contains(q)) continue;
-                if (st.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.OPEN)) continue;
+                if (st.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.OPEN) == open) continue;
                 BlockPos at = q.immutable();
                 if (st.getBlock() instanceof net.minecraft.world.level.block.DoorBlock door) {
                     if (st.getValue(net.minecraft.world.level.block.DoorBlock.HALF) == net.minecraft.world.level.block.state.properties.DoubleBlockHalf.UPPER) continue;
-                    door.setOpen(bot, lvl, st, at, true);
+                    door.setOpen(who, lvl, st, at, open);
                 } else {
-                    lvl.setBlock(at, st.setValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.OPEN, true), 10);
-                    lvl.playSound(null, at, net.minecraft.sounds.SoundEvents.IRON_TRAPDOOR_OPEN, net.minecraft.sounds.SoundSource.BLOCKS, 1, 1);
+                    lvl.setBlock(at, st.setValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.OPEN, open), 10);
+                    lvl.playSound(null, at, open ? net.minecraft.sounds.SoundEvents.IRON_TRAPDOOR_OPEN : net.minecraft.sounds.SoundEvents.IRON_TRAPDOOR_CLOSE, net.minecraft.sounds.SoundSource.BLOCKS, 1, 1);
                 }
                 done.add(at);
-                TO_CLOSE.add(new Object[]{lvl.dimension(), at, lvl.getGameTime() + 300});
+                if (open && autoClose) TO_CLOSE.add(new Object[]{lvl.dimension(), at, lvl.getGameTime() + 300});
                 n++;
             }
         return n;
