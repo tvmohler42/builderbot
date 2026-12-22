@@ -258,7 +258,7 @@ public final class Roles {
     static boolean patrol(BuilderBotEntity bot, Jails.Jail jail) {
         stand(bot);
         if (fightMobs(bot)) return true;
-        AABB x = jail.box().inflate(3, 0, 3);
+        net.minecraft.world.phys.AABB x = jail.box().inflate(3, 0, 3);
         int[][] c = {{(int) x.minX, (int) x.minZ}, {(int) x.maxX, (int) x.minZ}, {(int) x.maxX, (int) x.maxZ}, {(int) x.minX, (int) x.maxZ}};
         int i = LAP.getOrDefault(bot.getUUID(), nearestCorner(bot, c));
         int y = bot.level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, c[i][0], c[i][1]);
@@ -306,7 +306,7 @@ public final class Roles {
             if (now - FED.getOrDefault(bot.getUUID(), -99999L) > 2400) {
                 FED.put(bot.getUUID(), now);
                 speak(bot, "I'm out of food for the prisoners. Fetching some.");
-                bot.botBrain().start(new FetchTask(Items.BREAD, 16).noAi(), bot.getOwner());
+                bot.botBrain().start(new FetchTask(Items.BREAD, 16, false).noAi(), bot.getOwner());
             }
             return true;
         }
