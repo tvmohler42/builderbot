@@ -149,6 +149,7 @@ public final class GuideBook {
             "• Machines: \"learn this machine as alloy\", \"maintain\", \"show me the problem\", \"rebuild/copy/improve/undo alloy\", \"leave it\"",
             "• Farms: \"make a cow farm\", \"make a wheat farm\", \"tend the farms\"",
             "• Jobs: \"stop\", \"continue\", \"jobs\", \"queue\", \"status\", \"... then ...\", \"autopilot on\"",
+            "• Remove bots: /bot dismiss (the one you're controlling), /bot dismiss <name>, /bot dismiss role guard, /bot dismiss crew Builders, /bot dismiss all confirm. You get their eggs back.",
             "• Skits: /bot role judge|lawyer|plaintiff against <name>|guard|patrol|cook|prisoner..., /bot line <text>, /bot sit, /bot jail pos1/pos2/cell/prisoner <name>",
             "• Crews: /bot crew create Builders, /bot crew Builders add all, /bot crew Builders build <schematic>, /bot crew Builders status",
             "• Battery: bots charge at a Charging Dock (or hand them coal); /bot status shows the battery. Your remote reaches bots at any distance.",

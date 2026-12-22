@@ -175,6 +175,11 @@ public final class BotCommands {
                             + ". Times knocked out: " + s.getOrDefault("knockouts", 0L) + "."
                             + (bot.getBiggestBuild().isEmpty() ? "" : " My biggest build: " + bot.getBiggestBuild() + " (" + s.getOrDefault("biggest_build_blocks", 0L) + " blocks)."));
                 })))
+                // ---- remove bots: "/bot dismiss", "/bot dismiss Judge Bot", "/bot dismiss role guard", "/bot dismiss all confirm"
+                .then(Commands.literal("dismiss")
+                        .executes(c -> withBot(c, (bot, p) -> dismissBots(p, java.util.List.of(bot))))
+                        .then(Commands.argument("who", StringArgumentType.greedyString())
+                                .executes(c -> { ServerPlayer p = c.getSource().getPlayerOrException(); dismissCommand(p, StringArgumentType.getString(c, "who")); return 1; })))
                 // ---- skits: roles, lines, seats, jail
                 .then(Commands.literal("role").then(Commands.argument("role", StringArgumentType.greedyString())
                         .executes(c -> withBot(c, (bot, p) -> roleCommand(bot, p, StringArgumentType.getString(c, "role"))))))
@@ -1723,6 +1728,68 @@ public final class BotCommands {
     }
 
     /** Every bot you own: the one you're talking to does the job, the rest help it. */
+    // ------------------------------------------------------------------ removing bots
+
+    private static void dismissCommand(ServerPlayer p, String who) {
+        who = who.trim();
+        String low = who.toLowerCase(java.util.Locale.ROOT);
+        java.util.List<BuilderBotEntity> mine = new java.util.ArrayList<>();
+        for (net.minecraft.server.level.ServerLevel l : p.server.getAllLevels())
+            for (net.minecraft.world.entity.Entity e : l.getAllEntities())
+                if (e instanceof BuilderBotEntity b && b.isAlive() && b.isOwner(p)) mine.add(b);
+        java.util.List<BuilderBotEntity> pick = new java.util.ArrayList<>();
+        if (low.equals("all") || low.startsWith("all confirm") || low.equals("everyone")) {
+            if (!low.contains("confirm")) { p.sendSystemMessage(Component.literal("That removes all " + mine.size() + " of your bots. Type /bot dismiss all confirm to do it.")); return; }
+            pick.addAll(mine);
+        } else if (low.startsWith("role ") || low.startsWith("every ") || low.startsWith("all ")) {
+            var role = com.builderbot.brain.Roles.find(low.replaceFirst("^(role|every|all)\\s+", "").replaceAll("s$", "").replace(" bot", ""));
+            if (role == null) { p.sendSystemMessage(Component.literal("I don't know that role. " + com.builderbot.brain.Roles.list())); return; }
+            for (var b : mine) if (role.key().equals(b.getRole())) pick.add(b);
+        } else if (low.startsWith("crew ")) {
+            var crew = com.builderbot.brain.Crews.get(p.server).find(p.getUUID(), who.substring(5).trim());
+            if (crew == null) { p.sendSystemMessage(Component.literal("You have no crew called " + who.substring(5).trim() + ".")); return; }
+            for (var b : mine) if (crew.members.contains(b.getUUID())) pick.add(b);
+        } else {
+            for (String name : who.split("\\s*,\\s*|\\s+and\\s+")) {
+                String n = name.toLowerCase(java.util.Locale.ROOT);
+                boolean found = false;
+                for (var b : mine) if (b.getName().getString().toLowerCase(java.util.Locale.ROOT).equals(n)) { pick.add(b); found = true; }
+                if (!found) for (var b : mine) if (b.getName().getString().toLowerCase(java.util.Locale.ROOT).startsWith(n) && !pick.contains(b)) { pick.add(b); found = true; break; }
+                if (!found) p.sendSystemMessage(Component.literal("No bot of yours called \"" + name + "\"."));
+            }
+        }
+        if (pick.isEmpty()) { p.sendSystemMessage(Component.literal("No matching bots of yours.")); return; }
+        dismissBots(p, pick);
+    }
+
+    /** Remove bots cleanly: drop what they carry, give back their spawn egg, forget them everywhere. */
+    private static void dismissBots(ServerPlayer p, java.util.List<BuilderBotEntity> bots) {
+        java.util.List<String> names = new java.util.ArrayList<>();
+        for (BuilderBotEntity b : bots) {
+            if (!b.isOwner(p)) continue;
+            names.add(b.getName().getString());
+            b.botBrain().stop();
+            com.builderbot.brain.Roles.stand(b);
+            var inv = b.botBrain().inv();
+            for (int i = 0; i < inv.getContainerSize(); i++) { var st = inv.removeItemNoUpdate(i); if (!st.isEmpty()) b.spawnAtLocation(st); }
+            // the egg it came from (a role egg if it has a role), named like the bot
+            var egg = b.getRole().isEmpty() || !BuilderBotMod.ROLE_EGGS.containsKey(b.getRole())
+                    ? new net.minecraft.world.item.ItemStack(BuilderBotMod.BOT_ITEM.get())
+                    : new net.minecraft.world.item.ItemStack(BuilderBotMod.ROLE_EGGS.get(b.getRole()).get());
+            if (b.hasCustomName()) egg.setHoverName(b.getCustomName());
+            if (!p.getInventory().add(egg)) p.drop(egg, false);
+            var crews = com.builderbot.brain.Crews.get(p.server);
+            var crew = crews.crewOf(b.getUUID());
+            if (crew != null) crews.remove(crew, b.getUUID());
+            RemoteReach.forget(p.server, b.getUUID());
+            if (b.level() instanceof net.minecraft.server.level.ServerLevel sl)
+                sl.sendParticles(net.minecraft.core.particles.ParticleTypes.POOF, b.getX(), b.getY() + 0.6, b.getZ(), 20, 0.3, 0.5, 0.3, 0.02);
+            b.discard();
+        }
+        p.sendSystemMessage(Component.literal("[Builder Bot] Dismissed " + names.size() + (names.size() == 1 ? " bot: " : " bots: ") + String.join(", ", names)
+                + ". Their items dropped where they stood, and you got their eggs back."));
+    }
+
     // ------------------------------------------------------------------ skits
 
     private static void roleCommand(BuilderBotEntity bot, ServerPlayer p, String text) {

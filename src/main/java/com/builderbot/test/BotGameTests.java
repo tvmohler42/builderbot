@@ -693,4 +693,23 @@ public class BotGameTests {
         jails.clear(owner);
         h.succeed();
     }
+
+    @GameTest(template = "arena", batch = "dismiss", timeoutTicks = 100)
+    public static void dismissRemovesBotsAndGivesEggsBack(GameTestHelper h) {
+        ServerPlayer p = player(h);
+        var judge = bot(h);
+        judge.setOwner(p.getUUID());
+        com.builderbot.brain.Roles.assign(judge, com.builderbot.brain.Roles.Role.JUDGE, null);
+        judge.setCustomName(net.minecraft.network.chat.Component.literal("Judge Judy"));
+        var g1 = h.spawn(BuilderBotMod.BOT.get(), at(18, 0, 18)); g1.setOwner(p.getUUID()); com.builderbot.brain.Roles.assign(g1, com.builderbot.brain.Roles.Role.GUARD, null);
+        var g2 = h.spawn(BuilderBotMod.BOT.get(), at(20, 0, 18)); g2.setOwner(p.getUUID()); com.builderbot.brain.Roles.assign(g2, com.builderbot.brain.Roles.Role.GUARD, null);
+        var cmds = h.getLevel().getServer().getCommands();
+        cmds.performPrefixedCommand(p.createCommandSourceStack().withPermission(4), "bot dismiss role guards");
+        cmds.performPrefixedCommand(p.createCommandSourceStack().withPermission(4), "bot dismiss Judge Judy");
+        h.succeedWhen(() -> {
+            check(h, judge.isRemoved() && g1.isRemoved() && g2.isRemoved(), "bots still here: judge " + !judge.isRemoved() + ", guards " + !g1.isRemoved() + "/" + !g2.isRemoved());
+            check(h, p.getInventory().countItem(BuilderBotMod.ROLE_EGGS.get("guard").get()) == 2 && p.getInventory().countItem(BuilderBotMod.ROLE_EGGS.get("judge").get()) == 1,
+                    "eggs not given back");
+        });
+    }
 }
