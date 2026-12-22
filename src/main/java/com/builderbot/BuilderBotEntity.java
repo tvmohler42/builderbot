@@ -71,6 +71,17 @@ public class BuilderBotEntity extends PathfinderMob {
     private BlockPos home;
     private ResourceKey<Level> homeDim = Level.OVERWORLD;
     private BlockPos pendingGrave;
+    // roleplay (skits): role key, who the case is against, quiet mode, and the spot it stays at
+    private String role = "", roleTarget = "";
+    private boolean roleQuiet = false;
+    @Nullable private BlockPos rolePost;
+    public String getRole() { return role; }
+    public String getRoleTarget() { return roleTarget; }
+    public void setRole(String r, String target) { role = r == null ? "" : r; roleTarget = target == null ? "" : target; }
+    public boolean isRoleQuiet() { return roleQuiet; }
+    public void setRoleQuiet(boolean q) { roleQuiet = q; }
+    @Nullable public BlockPos getPost() { return rolePost; }
+    public void setPost(@Nullable BlockPos p) { rolePost = p == null ? null : p.immutable(); }
     private int energy = -1; // -1 = never saved (a bot from before 9.9): starts fully charged          // set when knocked out; handled next tick
     private ResourceKey<Level> pendingGraveDim;
     private boolean pendingWakeUp;
@@ -776,6 +787,12 @@ public class BuilderBotEntity extends PathfinderMob {
         super.addAdditionalSaveData(tag);
         tag.put("BotInventory", inventory.createTag());
         tag.putInt("Energy", getEnergy());
+        if (!role.isEmpty()) {
+            tag.putString("Role", role);
+            tag.putString("RoleTarget", roleTarget);
+            tag.putBoolean("RoleQuiet", roleQuiet);
+            if (rolePost != null) tag.putLong("RolePost", rolePost.asLong());
+        }
         if (owner != null) tag.putUUID("Owner", owner);
         if (home != null) tag.putLong("Home", home.asLong());
         tag.putString("HomeDim", homeDim.location().toString());
@@ -890,6 +907,10 @@ public class BuilderBotEntity extends PathfinderMob {
         }
         botBrain.loadJobs(tag.getList("Jobs", Tag.TAG_COMPOUND));
         energy = tag.contains("Energy") ? tag.getInt("Energy") : -1; // old saves: full battery
+        role = tag.getString("Role");
+        roleTarget = tag.getString("RoleTarget");
+        roleQuiet = tag.getBoolean("RoleQuiet");
+        rolePost = tag.contains("RolePost") ? BlockPos.of(tag.getLong("RolePost")) : null;
         botBrain.loadTicket(tag.getCompound("Ticket"));
         survival.load(tag.getCompound("Survival"));
         notes.clear();

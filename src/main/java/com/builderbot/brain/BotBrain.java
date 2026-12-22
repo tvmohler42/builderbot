@@ -286,6 +286,7 @@ public class BotBrain {
     }
 
     public void start(Task root, @Nullable UUID bossId) {
+        Roles.stand(bot); // get up off a seat before working
         stop();
         this.boss = bossId;
         this.localOnly = false;
@@ -831,6 +832,12 @@ public class BotBrain {
         if (flying) bot.fallDistance = 0;
         if (!flying && bot.isNoGravity() && (stack.isEmpty() || supportedBelow())) bot.setNoGravity(false);
         if (stack.isEmpty()) {
+            if (!bot.getRole().isEmpty()) { // in character for a skit: its role decides what it does
+                if (bot.tickCount % 10 == 0) {
+                    try { Roles.tick(bot); } catch (Exception e) { BuilderBotMod.LOG.warn("Builder Bot role tick failed", e); }
+                }
+                return;
+            }
             if (bot.isGuarding()) guardTick();
             if (bot.tickCount % 10 == 0 || flying) stanceTick();
             if (bot.tickCount % 100 == 0) autoJobs();

@@ -589,4 +589,68 @@ public class BotGameTests {
         h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack().withPermission(4), "bot come");
         h.succeedWhen(() -> check(h, b.distanceToSqr(p) < 10 * 10, "bot is still " + (int) Math.sqrt(b.distanceToSqr(p)) + " blocks away"));
     }
+
+    // ================================================================ skits: roles and jail (9.10)
+
+    @GameTest(template = "arena", batch = "role_basics", timeoutTicks = 200)
+    public static void rolesStickAndSave(GameTestHelper h) {
+        var b = bot(h);
+        var r = com.builderbot.brain.Roles.find("plaintiff");
+        check(h, r != null && com.builderbot.brain.Roles.find("perimeter guard") == com.builderbot.brain.Roles.Role.PATROL
+                && com.builderbot.brain.Roles.find("jury") == com.builderbot.brain.Roles.Role.JUROR, "role names not understood");
+        b.setCustomName(net.minecraft.network.chat.Component.literal("Tylor Jr"));
+        com.builderbot.brain.Roles.assign(b, r, "Mace Industries");
+        com.builderbot.brain.Roles.speak(b, "I'm suing {target}!");
+        var tag = new net.minecraft.nbt.CompoundTag();
+        b.saveWithoutId(tag);
+        var copy = h.spawn(BuilderBotMod.BOT.get(), at(18, 0, 18));
+        copy.load(tag);
+        check(h, "plaintiff".equals(copy.getRole()) && "Mace Industries".equals(copy.getRoleTarget()), "role not saved: " + copy.getRole() + " / " + copy.getRoleTarget());
+        h.succeedWhen(() -> check(h, b.getMainHandItem().is(Items.PAPER), "plaintiff should hold the lawsuit papers, holds " + b.getMainHandItem()));
+    }
+
+    private static com.builderbot.brain.Jails.Jail jail(GameTestHelper h, UUID owner) {
+        var j = com.builderbot.brain.Jails.get(h.getLevel().getServer()).of(owner);
+        j.dim = h.getLevel().dimension();
+        j.a = h.absolutePos(at(4, 0, 4)); j.b = h.absolutePos(at(12, 4, 12));
+        j.cells.clear(); j.cells.add(h.absolutePos(at(8, 0, 8)));
+        return j;
+    }
+
+    @GameTest(template = "arena", batch = "jail_escape", timeoutTicks = 1200)
+    public static void guardsCatchEscapees(GameTestHelper h) {
+        UUID owner = UUID.randomUUID();
+        var j = jail(h, owner);
+        var guard = h.spawn(BuilderBotMod.BOT.get(), at(10, 0, 10));
+        guard.setOwner(owner);
+        com.builderbot.brain.Roles.assign(guard, com.builderbot.brain.Roles.Role.GUARD, null);
+        var con = h.spawn(BuilderBotMod.BOT.get(), at(8, 0, 8));
+        con.setOwner(owner);
+        com.builderbot.brain.Roles.assign(con, com.builderbot.brain.Roles.Role.PRISONER, null);
+        con.setPost(h.absolutePos(at(8, 0, 8)));
+        con.teleportTo(h.absoluteVec(net.minecraft.world.phys.Vec3.atBottomCenterOf(at(26, 0, 26))).x, h.absolutePos(at(26, 0, 26)).getY(), h.absoluteVec(net.minecraft.world.phys.Vec3.atBottomCenterOf(at(26, 0, 26))).z); // escaped!
+        h.succeedWhen(() -> {
+            check(h, j.inside(h.getLevel(), con.position()), "prisoner still out at " + con.blockPosition() + "; guard at " + guard.blockPosition());
+            com.builderbot.brain.Jails.get(h.getLevel().getServer()).clear(owner);
+        });
+    }
+
+    @GameTest(template = "arena", batch = "jail_patrol", timeoutTicks = 1200)
+    public static void perimeterGuardsWalkLaps(GameTestHelper h) {
+        UUID owner = UUID.randomUUID();
+        jail(h, owner);
+        var p = h.spawn(BuilderBotMod.BOT.get(), at(2, 0, 2));
+        p.setOwner(owner);
+        com.builderbot.brain.Roles.assign(p, com.builderbot.brain.Roles.Role.PATROL, null);
+        java.util.Set<String> corners = new java.util.HashSet<>();
+        var A = h.absolutePos(at(4, 0, 4)); var B = h.absolutePos(at(12, 0, 12));
+        h.onEachTick(() -> {
+            boolean w = p.getX() < A.getX(), e = p.getX() > B.getX() + 1, n = p.getZ() < A.getZ(), s2 = p.getZ() > B.getZ() + 1;
+            if ((w || e) && (n || s2)) corners.add((w ? "W" : "E") + (n ? "N" : "S"));
+        });
+        h.succeedWhen(() -> {
+            check(h, corners.size() >= 3, "patrol only reached corners " + corners + " (at " + p.blockPosition() + ")");
+            com.builderbot.brain.Jails.get(h.getLevel().getServer()).clear(owner);
+        });
+    }
 }

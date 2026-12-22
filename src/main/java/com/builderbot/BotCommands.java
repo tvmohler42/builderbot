@@ -175,6 +175,20 @@ public final class BotCommands {
                             + ". Times knocked out: " + s.getOrDefault("knockouts", 0L) + "."
                             + (bot.getBiggestBuild().isEmpty() ? "" : " My biggest build: " + bot.getBiggestBuild() + " (" + s.getOrDefault("biggest_build_blocks", 0L) + " blocks)."));
                 })))
+                // ---- skits: roles, lines, seats, jail
+                .then(Commands.literal("role").then(Commands.argument("role", StringArgumentType.greedyString())
+                        .executes(c -> withBot(c, (bot, p) -> roleCommand(bot, p, StringArgumentType.getString(c, "role"))))))
+                .then(Commands.literal("line").then(Commands.argument("text", StringArgumentType.greedyString())
+                        .executes(c -> withBot(c, (bot, p) -> com.builderbot.brain.Roles.speak(bot, StringArgumentType.getString(c, "text"))))))
+                .then(Commands.literal("sit").executes(c -> withBot(c, (bot, p) -> {
+                    BlockPos seat = com.builderbot.brain.Roles.nearestSeat(bot, 8);
+                    if (seat == null) { bot.botBrain().say("There's no free seat within 8 blocks of me."); return; }
+                    bot.botBrain().stop();
+                    if (!com.builderbot.brain.Roles.sitDown(bot, seat)) { bot.teleportTo(seat.getX() + 0.5, seat.getY() + 0.6, seat.getZ() + 0.5); com.builderbot.brain.Roles.sitDown(bot, seat); }
+                })))
+                .then(Commands.literal("stand").executes(c -> withBot(c, (bot, p) -> com.builderbot.brain.Roles.stand(bot))))
+                .then(Commands.literal("jail").then(Commands.argument("what", StringArgumentType.greedyString())
+                        .executes(c -> jailCommand(c.getSource(), StringArgumentType.getString(c, "what")))))
                 .then(Commands.literal("personality")
                         .then(Commands.literal("chatty").executes(c -> withBot(c, (bot, p) -> { bot.setPersonality("chatty"); bot.botBrain().say("Oh, we're going to have so much to talk about."); })))
                         .then(Commands.literal("normal").executes(c -> withBot(c, (bot, p) -> { bot.setPersonality("normal"); bot.botBrain().say("Back to my usual self."); })))
@@ -1709,6 +1723,141 @@ public final class BotCommands {
     }
 
     /** Every bot you own: the one you're talking to does the job, the rest help it. */
+    // ------------------------------------------------------------------ skits
+
+    private static void roleCommand(BuilderBotEntity bot, ServerPlayer p, String text) {
+        text = text.trim();
+        String low = text.toLowerCase(java.util.Locale.ROOT);
+        var R = com.builderbot.brain.Roles.class;
+        if (low.equals("list") || low.equals("roles") || low.equals("help")) { bot.botBrain().say("Roles: " + com.builderbot.brain.Roles.list()); return; }
+        if (low.equals("off") || low.equals("none") || low.equals("normal") || low.equals("clear")) {
+            com.builderbot.brain.Roles.assign(bot, null, null);
+            bot.botBrain().say("Out of character. Back to normal.");
+            return;
+        }
+        if (low.equals("quiet") || low.equals("chatty")) {
+            bot.setRoleQuiet(low.equals("quiet"));
+            bot.botBrain().say(low.equals("quiet") ? "I'll only say my lines when you give them (/bot line ...)." : "I'll chime in now and then, in character.");
+            return;
+        }
+        if (low.equals("post") || low.equals("here")) { bot.setPost(bot.blockPosition()); bot.botBrain().say("This is my post now."); return; }
+        // "plaintiff against Mace Industries", "plaintiff vs Mace Industries", "prosecutor Mace Industries"
+        String roleWords = text, target = null;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?i)^(.+?)\\s+(?:against|vs\\.?|versus|suing|on)\\s+(.+)$").matcher(text);
+        if (m.matches()) { roleWords = m.group(1); target = m.group(2); }
+        var role = com.builderbot.brain.Roles.find(roleWords);
+        if (role == null) { // maybe "<role> <target>" with no "against"
+            String[] w = text.split("\\s+", 3);
+            if (w.length >= 2 && (role = com.builderbot.brain.Roles.find(w[0] + " " + w[1])) != null) target = w.length > 2 ? w[2] : null;
+            else if ((role = com.builderbot.brain.Roles.find(w[0])) != null) target = text.substring(w[0].length()).trim();
+        }
+        if (role == null) { bot.botBrain().say("I don't know that role. " + com.builderbot.brain.Roles.list()); return; }
+        if (target != null && target.isBlank()) target = null;
+        com.builderbot.brain.Roles.assign(bot, role, target);
+        String t = bot.getRoleTarget();
+        bot.botBrain().say("In character: " + role.title + (t.isEmpty() ? "" : " (case: " + t + ")") + ". I'll stay at this spot"
+                + (role.seated ? " and sit on the nearest seat" : "") + ". Give me lines with /bot line <text>; /bot role off to stop.");
+        if (role == com.builderbot.brain.Roles.Role.PRISONER) {
+            var jail = com.builderbot.brain.Jails.get(p.server).existing(bot.getOwner() == null ? p.getUUID() : bot.getOwner());
+            if (jail != null && !jail.inside(bot.level(), bot.position())) {
+                BlockPos cell = jail.cellFor(bot.getUUID());
+                bot.teleportTo(cell.getX() + 0.5, cell.getY(), cell.getZ() + 0.5);
+                bot.setPost(cell);
+            }
+        }
+    }
+
+    private static int jailCommand(CommandSourceStack src, String what) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer p = src.getPlayerOrException();
+        var jails = com.builderbot.brain.Jails.get(p.server);
+        String[] w = what.trim().split("\\s+", 2);
+        String verb = w[0].toLowerCase(java.util.Locale.ROOT), arg = w.length > 1 ? w[1].trim() : "";
+        java.util.function.Consumer<String> tell = m -> p.sendSystemMessage(Component.literal("§6[Jail]§r " + m));
+        // anyone locked up can always walk away from the skit
+        if ((verb.equals("release") || verb.equals("free") || verb.equals("leave")) && (arg.equalsIgnoreCase("me") || arg.isEmpty() && !jails.holding(p.getUUID()).isEmpty())) {
+            var held = jails.holding(p.getUUID());
+            if (held.isEmpty()) { tell.accept("You're not in anyone's jail."); return 1; }
+            for (var j : held) { j.prisoners.remove(p.getUUID()); j.cellOf.remove(p.getUUID()); }
+            jails.changed();
+            tell.accept("You're free. Nobody will chase you now.");
+            return 1;
+        }
+        var jail = jails.of(p.getUUID());
+        switch (verb) {
+            case "pos1", "corner1", "start" -> { jail.a = p.blockPosition(); jail.dim = p.level().dimension(); jails.changed(); tell.accept("First corner set at " + jail.a.toShortString() + ". Now stand at the opposite corner (up high) and type /bot jail pos2."); }
+            case "pos2", "corner2", "end" -> {
+                if (jail.a == null) { tell.accept("Set the first corner first: /bot jail pos1"); return 1; }
+                jail.b = p.blockPosition();
+                jails.changed();
+                var x = jail.box();
+                tell.accept("Jail set: " + (int) x.getXsize() + " x " + (int) x.getYsize() + " x " + (int) x.getZsize() + " blocks. Mark cells: stand in each cell and type /bot jail cell.");
+            }
+            case "here" -> {
+                int r = 10;
+                try { if (!arg.isEmpty()) r = Math.max(3, Math.min(64, Integer.parseInt(arg))); } catch (NumberFormatException ignored) {}
+                jail.a = p.blockPosition().offset(-r, -3, -r); jail.b = p.blockPosition().offset(r, 8, r); jail.dim = p.level().dimension();
+                jails.changed();
+                tell.accept("Jail set to " + (2 * r + 1) + " x " + (2 * r + 1) + " blocks around you. Mark cells with /bot jail cell.");
+            }
+            case "cell" -> {
+                if (!jail.ready()) { tell.accept("Set the jail first: /bot jail pos1 and pos2 (or /bot jail here 10)."); return 1; }
+                if (!jail.inside(p.level(), p.position())) { tell.accept("Stand inside the jail to mark a cell."); return 1; }
+                jail.cells.add(p.blockPosition());
+                jails.changed();
+                tell.accept("Cell " + jail.cells.size() + " marked.");
+            }
+            case "prisoner", "lock", "arrest", "add" -> {
+                if (!jail.ready()) { tell.accept("Set the jail first: /bot jail pos1 and pos2 (or /bot jail here 10)."); return 1; }
+                ServerPlayer target = p.server.getPlayerList().getPlayerByName(arg);
+                if (target != null) {
+                    jail.prisoners.put(target.getUUID(), target.getGameProfile().getName());
+                    jails.changed();
+                    BlockPos cell = jail.cellFor(target.getUUID());
+                    target.teleportTo(p.server.getLevel(jail.dim), cell.getX() + 0.5, cell.getY(), cell.getZ() + 0.5, target.getYRot(), target.getXRot());
+                    target.sendSystemMessage(Component.literal("§6[Jail]§r " + p.getGameProfile().getName() + " locked you up for the skit. The guards will bring you back if you escape. Want out for real? Type /bot jail release me"));
+                    tell.accept(target.getGameProfile().getName() + " is locked up in cell " + (jail.cellOf.getOrDefault(target.getUUID(), 0) + 1) + ".");
+                    return 1;
+                }
+                BuilderBotEntity b = findBot(null, p, arg);
+                if (b != null && b.isOwner(p)) {
+                    com.builderbot.brain.Roles.assign(b, com.builderbot.brain.Roles.Role.PRISONER, null);
+                    BlockPos cell = jail.cellFor(b.getUUID());
+                    b.teleportTo(cell.getX() + 0.5, cell.getY(), cell.getZ() + 0.5);
+                    b.setPost(cell);
+                    tell.accept(b.getName().getString() + " is locked up.");
+                    return 1;
+                }
+                tell.accept("No online player or bot of yours called \"" + arg + "\".");
+            }
+            case "release", "free" -> {
+                ServerPlayer target = p.server.getPlayerList().getPlayerByName(arg);
+                java.util.UUID id = target != null ? target.getUUID() : jail.prisoners.entrySet().stream().filter(e -> e.getValue().equalsIgnoreCase(arg)).map(java.util.Map.Entry::getKey).findFirst().orElse(null);
+                if (id != null && jail.prisoners.remove(id) != null) { jail.cellOf.remove(id); jails.changed(); tell.accept(arg + " is free to go."); return 1; }
+                BuilderBotEntity b = findBot(null, p, arg);
+                if (b != null && "prisoner".equals(b.getRole())) { com.builderbot.brain.Roles.assign(b, null, null); tell.accept(b.getName().getString() + " is free to go."); return 1; }
+                tell.accept(arg + " isn't a prisoner here.");
+            }
+            case "info", "list", "status" -> {
+                if (!jail.ready()) { tell.accept("No jail yet. Stand at one corner and type /bot jail pos1, then the opposite corner /bot jail pos2."); return 1; }
+                StringBuilder sb = new StringBuilder("Jail " + jail.box().getXsize() + "x" + jail.box().getZsize() + ", " + jail.cells.size() + " cells. Prisoners: ");
+                sb.append(jail.prisoners.isEmpty() ? "none" : String.join(", ", jail.prisoners.values()));
+                int guards = 0, patrols = 0, cooks = 0;
+                for (net.minecraft.server.level.ServerLevel l : p.server.getAllLevels())
+                    for (net.minecraft.world.entity.Entity e : l.getAllEntities())
+                        if (e instanceof BuilderBotEntity b && b.isOwner(p)) {
+                            if (b.getRole().equals("guard") || b.getRole().equals("warden")) guards++;
+                            if (b.getRole().equals("patrol")) patrols++;
+                            if (b.getRole().equals("cook")) cooks++;
+                        }
+                sb.append(". Staff: ").append(guards).append(" cell guards, ").append(patrols).append(" perimeter guards, ").append(cooks).append(" cooks.");
+                tell.accept(sb.toString());
+            }
+            case "clear", "delete", "remove" -> { jails.clear(p.getUUID()); tell.accept("Jail removed. All prisoners are free."); }
+            default -> tell.accept("Jail commands: pos1, pos2 (or here <radius>), cell, prisoner <name>, release <name>, info, clear. Prisoners can always type /bot jail release me.");
+        }
+        return 1;
+    }
+
     private static void crew(BuilderBotEntity lead, ServerPlayer p, String cmd) {
         cmd = cmd.replaceFirst("^/?bot ", "").trim();
         String[] w = cmd.split("\\s+");
