@@ -82,7 +82,7 @@ public final class GuideBook {
             "§6§lLines§r\n§o/bot line Order in the court!§r\neveryone within 32 blocks hears it.\n\n§o/bot role quiet§r only your lines\n§o/bot sit§r / §o/bot stand§r\n§o/bot name Tylor Jr§r",
             "§6§lJail§r\n§o/bot jail pos1§r one corner\n§o/bot jail pos2§r other corner\n§o/bot jail cell§r in each cell\n§o/bot jail prisoner Steve§r\n§o/bot jail info§r",
             "§6§lSentences§r\n§o/bot jail prisoner Steve 10m§r\n(30s, 1h, 1h30m...)\nA countdown shows; when time's up a guard opens the cell.\n\nPrisoners go to survival; back to normal after.\n§o/bot jail exit§r",
-            "§6§lJail staff§r\n§o/bot role guard§r\nflies after escapees.\n§o/bot role patrol§r\nlaps outside, fights mobs.\n§o/bot role cook§r\nfeeds hungry prisoners.\n\nPrisoners are stripped to nothing; guards search cells.",
+            "§6§lJail staff§r\n§o/bot role guard§r\nflies after escapees.\n§o/bot role patrol§r\nlaps outside.\n§o/bot role cook§r\nfeeds prisoners.\n\nPrisoners are stripped; guards search cells.",
             "§6§lCall from anywhere§r\nKeep the remote anywhere in your inventory and say §o/bot come§r.\n\nYour bot comes from any distance, even another dimension or unloaded chunks.",
             "§6§l20 Bot shop§r\nSell to friends:\n§o/bot sell diamond 1 for 8 emerald§r\n§o/bot shop Sparky§r\n§o/bot buy Sparky diamond§r\n\nTheir bot pays, yours delivers.",
             "§6§l21 Voice calls§r\nPress §lB§r to start a call, press again to hang up.\n\nThe speech model downloads by itself the first time (offline after that).\n\nOn a call, just talk.",

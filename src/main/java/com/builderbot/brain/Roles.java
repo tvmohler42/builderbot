@@ -398,7 +398,8 @@ public final class Roles {
         int i = LAP.getOrDefault(bot.getUUID(), nearestCorner(bot, c));
         int y = bot.level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, c[i][0], c[i][1]);
         BlockPos goal = new BlockPos(c[i][0], y, c[i][1]);
-        if (bot.blockPosition().distSqr(goal) < 3 * 3 || (bot.getNavigation().isDone() && bot.getRandom().nextInt(8) == 0)) i = (i + 1) % 4;
+        double hx = bot.getX() - (goal.getX() + 0.5), hz = bot.getZ() - (goal.getZ() + 0.5);
+        if (hx * hx + hz * hz < 3 * 3 || (bot.getNavigation().isDone() && bot.getRandom().nextInt(3) == 0)) i = (i + 1) % 4; // corner reached (or can't get closer): next one
         LAP.put(bot.getUUID(), i);
         bot.getNavigation().moveTo(goal.getX() + 0.5, goal.getY(), goal.getZ() + 0.5, 0.9);
         if (!bot.isRoleQuiet() && bot.getRandom().nextInt(150) == 0) speak(bot, Role.PATROL.lines[bot.getRandom().nextInt(Role.PATROL.lines.length)]);

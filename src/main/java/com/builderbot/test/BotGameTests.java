@@ -729,7 +729,7 @@ public class BotGameTests {
         check(h, p.getInventory().isEmpty(), "prisoner still has items");
         // (the test's fake player ignores teleports, so the cell move is covered by the guard test with a prisoner bot)
         check(h, j.releaseAt.get(p.getUUID()) > System.currentTimeMillis() + 500_000, "sentence length not stored");
-        jails.finishRelease(h.getLevel().getServer(), j, p.getUUID(), false);
+        jails.finishRelease(h.getLevel().getServer(), j, p.getUUID(), false, p);
         check(h, p.gameMode.getGameModeForPlayer() == net.minecraft.world.level.GameType.CREATIVE, "game mode not restored");
         check(h, p.getInventory().countItem(Items.DIAMOND) == 5 && !j.prisoners.containsKey(p.getUUID()), "items not returned or still a prisoner");
         jails.clear(owner);

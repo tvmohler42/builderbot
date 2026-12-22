@@ -223,7 +223,10 @@ public class Jails extends SavedData {
 
     /** They're out: off the list, things back, op and game mode back. */
     public void finishRelease(MinecraftServer server, Jail j, UUID who, boolean toExit) {
-        var p = server.getPlayerList().getPlayer(who);
+        finishRelease(server, j, who, toExit, server.getPlayerList().getPlayer(who));
+    }
+
+    public void finishRelease(MinecraftServer server, Jail j, UUID who, boolean toExit, @Nullable net.minecraft.server.level.ServerPlayer p) {
         String name = j.prisoners.remove(who);
         j.cellOf.remove(who);
         j.releaseAt.remove(who);
