@@ -233,17 +233,49 @@ public final class Roles {
         stand(bot);
         if (shoutOnce(runner.getUUID(), bot)) speak(bot, "Hey! " + runner.getName().getString() + " is escaping! Stop right there!");
         if (best > 2.5 * 2.5) {
-            bot.getNavigation().moveTo(runner, 1.35); // running
-            if (best > 48 * 48 && bot.botBrain().mayTeleport()) bot.teleportTo(runner.getX(), runner.getY(), runner.getZ()); // way too far: catch up
+            CHASE.put(bot.getUUID(), runner.getUUID()); // fly after them, every tick (chaseTick)
             return true;
         }
+        capture(bot, jail, runner);
+        return true;
+    }
+
+    /** Who each guard is chasing right now. */
+    private static final Map<UUID, UUID> CHASE = new HashMap<>();
+
+    /** Every tick while chasing: fly straight at the escapee (over walls and water), grab them when close. */
+    public static boolean chaseTick(BuilderBotEntity bot) {
+        UUID who = CHASE.get(bot.getUUID());
+        if (who == null) return false;
+        var server = bot.level().getServer();
+        Jails.Jail jail = bot.getOwner() == null ? null : Jails.get(server).existing(bot.getOwner());
+        net.minecraft.world.entity.LivingEntity runner = server.getPlayerList().getPlayer(who);
+        if (runner == null && bot.level() instanceof ServerLevel sl && sl.getEntity(who) instanceof net.minecraft.world.entity.LivingEntity le) runner = le;
+        boolean stillPrisoner = jail != null && runner != null && (jail.prisoners.containsKey(who) || (runner instanceof BuilderBotEntity rb && "prisoner".equals(rb.getRole())));
+        if (!stillPrisoner || !runner.isAlive() || runner.level() != bot.level() || jail.inside(runner.level(), runner.position()) || bot.distanceToSqr(runner) > 160 * 160) {
+            CHASE.remove(bot.getUUID());
+            bot.botBrain().land();
+            return false;
+        }
+        if (bot.distanceToSqr(runner) <= 2.5 * 2.5) {
+            CHASE.remove(bot.getUUID());
+            bot.botBrain().land();
+            capture(bot, jail, runner);
+            return true;
+        }
+        int f = bot.botBrain().flyTowards(runner.position().add(0, 0.5, 0), 2.0);
+        if (f == BotBrain.FLY_BLOCKED) bot.getNavigation().moveTo(runner, 1.35); // they ducked under a roof: run the last bit
+        return true;
+    }
+
+    /** Grab an escapee and put them back in their cell. */
+    static void capture(BuilderBotEntity bot, Jails.Jail jail, net.minecraft.world.entity.LivingEntity runner) {
         BlockPos cell = runner instanceof BuilderBotEntity pb && pb.getPost() != null && jail.inside(bot.level(), net.minecraft.world.phys.Vec3.atBottomCenterOf(pb.getPost()))
                 ? pb.getPost() : jail.cellFor(runner.getUUID());
         if (runner instanceof ServerPlayer sp) sp.teleportTo((net.minecraft.server.level.ServerLevel) bot.level(), cell.getX() + 0.5, cell.getY(), cell.getZ() + 0.5, sp.getYRot(), sp.getXRot());
         else runner.teleportTo(cell.getX() + 0.5, cell.getY(), cell.getZ() + 0.5);
         speak(bot, "Nice try, " + runner.getName().getString() + ". Back in your cell.");
         SHOUTED.remove(runner.getUUID());
-        return true;
     }
 
     /** The guard (of this jail's owner) closest to a prisoner, if any is loaded nearby. */

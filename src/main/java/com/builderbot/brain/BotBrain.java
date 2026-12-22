@@ -833,6 +833,7 @@ public class BotBrain {
         if (!flying && bot.isNoGravity() && (stack.isEmpty() || supportedBelow())) bot.setNoGravity(false);
         if (stack.isEmpty()) {
             if (!bot.getRole().isEmpty()) { // in character for a skit: its role decides what it does
+                if (Roles.chaseTick(bot)) return; // a guard flying after an escapee
                 if (bot.tickCount % 10 == 0) {
                     try { Roles.tick(bot); } catch (Exception e) { BuilderBotMod.LOG.warn("Builder Bot role tick failed", e); }
                 }
