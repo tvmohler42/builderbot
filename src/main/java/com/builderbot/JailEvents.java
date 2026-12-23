@@ -45,6 +45,11 @@ public final class JailEvents {
                 for (UUID id : new ArrayList<>(j.prisoners.keySet())) {
                     var p = s.getPlayerList().getPlayer(id);
                     if (p == null) continue;
+                    // prisoners stay in survival, even if they switch modes
+                    if (p.gameMode.getGameModeForPlayer() != net.minecraft.world.level.GameType.SURVIVAL && !j.escorts.containsKey(id)) {
+                        p.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+                        p.sendSystemMessage(Component.literal("§6[Jail]§r Prisoners stay in survival."));
+                    }
                     Long until = j.releaseAt.get(id);
                     if (j.escorts.containsKey(id)) {
                         p.displayClientMessage(Component.literal("§6Sentence served: a guard is coming to let you out."), true);

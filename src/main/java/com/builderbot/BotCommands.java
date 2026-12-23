@@ -1844,12 +1844,16 @@ public final class BotCommands {
         if ((verb.equals("release") || verb.equals("free") || verb.equals("leave")) && (arg.equalsIgnoreCase("me") || arg.isEmpty() && !jails.holding(p.getUUID()).isEmpty())) {
             var held = jails.holding(p.getUUID());
             if (held.isEmpty()) { tell.accept("You're not in anyone's jail."); return 1; }
-            if (jails.strict && !p.hasPermissions(2)) {
-                tell.accept("This server has strict jail on, so you can't let yourself out. Serve your time, or ask the person who locked you up or an op to release you.");
+            if (!jails.canSelfRelease(p.getUUID())) {
+                tell.accept("You can't let yourself out. Serve your time, or wait for the person who locked you up to release you.");
                 return 1;
             }
             for (var j : held) jails.finishRelease(p.server, j, p.getUUID(), true);
             tell.accept("You're out of the skit. Nobody will chase you now.");
+            return 1;
+        }
+        if (!jails.holding(p.getUUID()).isEmpty()) {
+            tell.accept("You're a prisoner. You can't lock anyone up or run a jail from inside a cell.");
             return 1;
         }
         if (verb.equals("strict")) {
@@ -1857,7 +1861,7 @@ public final class BotCommands {
             String a = arg.toLowerCase(java.util.Locale.ROOT);
             if (a.equals("on") || a.equals("off")) { jails.strict = a.equals("on"); jails.changed(); }
             tell.accept(jails.strict
-                    ? "Strict jail is ON for this server: prisoners can't use /bot jail release me. They get out when their time's up or when their jailer or an op releases them."
+                    ? "Strict jail is ON for this server: prisoners can't use /bot jail release me. They get out when their time's up or when the person who jailed them releases them."
                     : "Strict jail is OFF: prisoners can leave the skit any time with /bot jail release me.");
             return 1;
         }
@@ -1885,7 +1889,9 @@ public final class BotCommands {
                 jails.changed();
                 tell.accept("Cell " + jail.cells.size() + " marked.");
             }
-            case "prisoner", "lock", "arrest", "add", "jail" -> {
+            case "prisoner", "lock", "arrest", "add", "jail", "force" -> {
+                boolean force = verb.equals("force");
+                if (force && !p.hasPermissions(2)) { tell.accept("Only an op can use /bot jail force. Use /bot jail prisoner <name> instead."); return 1; }
                 if (!jail.ready()) { tell.accept("Set the jail first: /bot jail pos1 and pos2 (or /bot jail here 10)."); return 1; }
                 // "/bot jail prisoner Steve 10m" -> name + time (the rest)
                 String[] na = arg.split("\\s+", 2);
@@ -1894,12 +1900,15 @@ public final class BotCommands {
                 if (na.length > 1 && time == 0) { tell.accept("I didn't understand the time \"" + na[1] + "\". Try 30s, 10m, 1h or 1h30m."); return 1; }
                 ServerPlayer target = p.server.getPlayerList().getPlayerByName(who);
                 if (target != null) {
+                    if (target == p) { tell.accept("You can't jail yourself."); return 1; }
                     var took = jails.lockUp(jail, target, time);
+                    if (force) { jail.forced.add(target.getUUID()); jails.changed(); }
+                    boolean noExit = force || jails.strict;
                     String len = time > 0 ? " for " + com.builderbot.brain.Jails.timeLeft(time) : " until released";
-                    target.sendSystemMessage(Component.literal("§6[Jail]§r " + p.getGameProfile().getName() + " locked you up" + len + ". You're in survival until you're out, and the guards will bring you back if you escape." + (jails.strict ? " Strict jail is on here: you're in until your time's up or you're released." : " Want out of the skit for real? Type /bot jail release me")));
+                    target.sendSystemMessage(Component.literal("§6[Jail]§r " + p.getGameProfile().getName() + " locked you up" + len + ". You're in survival until you're out, and the guards will bring you back if you escape." + (noExit ? " You can't let yourself out: you're in until your time's up or " + p.getGameProfile().getName() + " releases you." : " Want out of the skit for real? Type /bot jail release me")));
                     if (!took.isEmpty()) target.sendSystemMessage(Component.literal("§6[Jail]§r Everything you had went into the evidence locker: " + com.builderbot.brain.Jails.summary(took) + ". You get it all back on release."));
                     tell.accept(target.getGameProfile().getName() + " is locked up in cell " + (jail.cellOf.getOrDefault(target.getUUID(), 0) + 1) + len + "."
-                            + " They're in survival until released.");
+                            + " They're in survival until released." + (force ? " They can't let themselves out; only you can release them." : ""));
                     return 1;
                 }
                 BuilderBotEntity b = findBot(null, p, who);

@@ -820,6 +820,15 @@ public class BotGameTests {
         if (!back.strict) { h.fail("strict jail rule was lost on save/load"); return; }
         back.strict = false;
         if (com.builderbot.brain.Jails.load(back.save(new net.minecraft.nbt.CompoundTag())).strict) { h.fail("turning strict off didn't stick"); return; }
+        // a prisoner an op forced in can't let themselves out, and that survives a reload; others still can
+        var jailer = java.util.UUID.randomUUID(); var forcedOne = java.util.UUID.randomUUID(); var normalOne = java.util.UUID.randomUUID();
+        var j = back.of(jailer);
+        j.prisoners.put(forcedOne, "Forced"); j.prisoners.put(normalOne, "Normal"); j.forced.add(forcedOne);
+        var again = com.builderbot.brain.Jails.load(back.save(new net.minecraft.nbt.CompoundTag()));
+        if (again.canSelfRelease(forcedOne)) { h.fail("a forced prisoner could let themselves out"); return; }
+        if (!again.canSelfRelease(normalOne)) { h.fail("a normal prisoner couldn't leave while strict jail is off"); return; }
+        again.strict = true;
+        if (again.canSelfRelease(normalOne)) { h.fail("strict jail didn't stop a normal prisoner"); return; }
         h.succeed();
     }
 }

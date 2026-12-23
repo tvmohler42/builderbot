@@ -31,6 +31,8 @@ public class Jails extends SavedData {
         public final Map<UUID, Long> releaseAt = new HashMap<>();
         public final Map<UUID, Boolean> wasOp = new HashMap<>();
         public final Map<UUID, String> prevMode = new HashMap<>();
+        /** Prisoners an op locked up with /bot jail force: they can't let themselves out. */
+        public final Set<UUID> forced = new HashSet<>();
         @Nullable public BlockPos exit;
         /** Areas inside the jail ("yard", "cafeteria", "solitary"...): name -> two corners (second may be unset yet). */
         public final LinkedHashMap<String, BlockPos[]> zones = new LinkedHashMap<>();
@@ -142,6 +144,7 @@ public class Jails extends SavedData {
                 x.putBoolean("WasOp", wasOp.getOrDefault(id, false));
                 x.putString("PrevMode", prevMode.getOrDefault(id, ""));
                 x.putLong("Solitary", solitary.getOrDefault(id, 0L));
+                x.putBoolean("Forced", forced.contains(id));
                 pr.add(x);
             });
             t.put("Prisoners", pr);
@@ -174,6 +177,7 @@ public class Jails extends SavedData {
                 if (c.getBoolean("WasOp")) j.wasOp.put(id, true);
                 if (!c.getString("PrevMode").isEmpty()) j.prevMode.put(id, c.getString("PrevMode"));
                 if (c.getLong("Solitary") > 0) j.solitary.put(id, c.getLong("Solitary"));
+                if (c.getBoolean("Forced")) j.forced.add(id);
             }
             return j;
         }
@@ -306,6 +310,7 @@ public class Jails extends SavedData {
 
     public void finishRelease(MinecraftServer server, Jail j, UUID who, boolean toExit, @Nullable net.minecraft.server.level.ServerPlayer p) {
         String name = j.prisoners.remove(who);
+        j.forced.remove(who);
         j.cellOf.remove(who);
         j.releaseAt.remove(who);
         j.escorts.remove(who);
@@ -380,6 +385,13 @@ public class Jails extends SavedData {
 
     /** Every jail a player is a prisoner in (so they can release themselves). */
     public Collection<Jail> all() { return jails.values(); }
+
+    /** Whether a prisoner may leave with "/bot jail release me": not if strict jail is on, or an op forced them in. */
+    public boolean canSelfRelease(UUID player) {
+        if (strict) return false;
+        for (Jail j : holding(player)) if (j.forced.contains(player)) return false;
+        return true;
+    }
 
     public List<Jail> holding(UUID player) {
         return jails.values().stream().filter(j -> j.prisoners.containsKey(player)).toList();
