@@ -788,4 +788,24 @@ public class BotGameTests {
             jails.clear(owner);
         });
     }
+
+    @GameTest(template = "arena", batch = "settings_on_existing", timeoutTicks = 400)
+    public static void buildAppliesSettingsToBlocksAlreadyThere(GameTestHelper h) {
+        var b = bot(h);
+        BlockPos rel = at(10, 0, 10);
+        h.setBlock(rel, Blocks.OAK_SIGN);                                     // already built, but blank
+        var nbt = new net.minecraft.nbt.CompoundTag();
+        var front = new net.minecraft.nbt.CompoundTag();
+        var msgs = new net.minecraft.nbt.ListTag();
+        for (String l : new String[]{"\"SET UP\"", "\"\"", "\"\"", "\"\""}) msgs.add(net.minecraft.nbt.StringTag.valueOf(l));
+        front.put("messages", msgs);
+        nbt.put("front_text", front);
+        var pl = List.of(new BuildTask.Placement(h.absolutePos(rel), Blocks.OAK_SIGN.defaultBlockState(), nbt));
+        b.botBrain().start(new BuildTask("settings test", pl, b.botBrain()), (UUID) null);
+        h.succeedWhen(() -> {
+            var be = (net.minecraft.world.level.block.entity.SignBlockEntity) h.getBlockEntity(rel);
+            String line = be.getFrontText().getMessage(0, false).getString();
+            check(h, line.equals("SET UP"), "sign text not applied, reads \"" + line + "\"");
+        });
+    }
 }

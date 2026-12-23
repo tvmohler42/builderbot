@@ -106,7 +106,15 @@ public final class Schematics {
             ListTag pos = b.getList("pos", Tag.TAG_INT);
             BlockPos local = new BlockPos(pos.getInt(0), pos.getInt(1), pos.getInt(2));
             BlockPos world = StructureTemplate.calculateRelativePosition(settings, local).offset(anchor);
-            out.add(new BuildTask.Placement(world, st.mirror(mirror).rotate(rotation)));
+            // the block's saved settings (a port set to output, a sign's text...), without inventories: a schematic never hands out free items
+            CompoundTag data = null;
+            if (b.contains("nbt", Tag.TAG_COMPOUND)) {
+                data = b.getCompound("nbt").copy();
+                for (String k : new String[]{"Items", "Inventory", "inventory", "Item", "HeldItem", "Contents", "TankContent", "Tanks", "Fluid", "Energy", "energy",
+                        "EnergyContent", "Buffer", "FuelLevel", "fuel", "Fuel", "Waste", "waste", "LootTable"}) data.remove(k);
+                if (data.isEmpty()) data = null;
+            }
+            out.add(new BuildTask.Placement(world, st.mirror(mirror).rotate(rotation), data));
         }
         return out;
     }

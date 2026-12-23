@@ -152,6 +152,8 @@ public class BuildTask extends Task {
     private int unreachable = 0;
     private int verifyRounds = 0;
     private int playerWait = 0;
+    /** Blocks that were already built and only needed their settings applied. */
+    private final Set<BlockPos> settled = new HashSet<>();
     private final Set<BlockPos> deferred = new HashSet<>();
 
     private static boolean exposed(BotBrain b, BlockPos q) {
@@ -255,6 +257,7 @@ public class BuildTask extends Task {
         int guard = 0;
         while (idx < order.size() && guard++ < 1024) {
             Placement p = order.get(idx);
+            if (isDone(b, p) && p.nbt() != null && settled.add(p.pos())) Blueprints.apply(b.level(), p.pos(), p.state(), p.nbt()); // already there: just set it up
             if (isDone(b, p) || shouldSkip(b, p) || claimedByOther(b, p)) { idx++; continue; }
             break;
         }
