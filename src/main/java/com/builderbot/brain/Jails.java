@@ -185,8 +185,12 @@ public class Jails extends SavedData {
         return s.overworld().getDataStorage().computeIfAbsent(Jails::load, Jails::new, "builderbot_jails");
     }
 
+    /** Server rule set by an op: when on, prisoners can't walk out with "/bot jail release me". */
+    public boolean strict;
+
     public static Jails load(CompoundTag tag) {
         Jails j = new Jails();
+        j.strict = tag.getBoolean("Strict");
         for (Tag t : tag.getList("Jails", Tag.TAG_COMPOUND)) {
             try { Jail x = Jail.load((CompoundTag) t); j.jails.put(x.owner, x); } catch (Exception ignored) {}
         }
@@ -197,6 +201,7 @@ public class Jails extends SavedData {
         ListTag l = new ListTag();
         for (Jail j : jails.values()) l.add(j.save());
         tag.put("Jails", l);
+        tag.putBoolean("Strict", strict);
         return tag;
     }
 

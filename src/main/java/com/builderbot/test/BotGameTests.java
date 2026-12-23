@@ -808,4 +808,18 @@ public class BotGameTests {
             check(h, line.equals("SET UP"), "sign text not applied, reads \"" + line + "\"");
         });
     }
+
+    /** The strict jail rule (ops only) is saved with the world and comes back after a reload. */
+    @GameTest(template = "arena", batch = "strict_jail", timeoutTicks = 40)
+    public static void strictJailRuleIsSaved(net.minecraft.gametest.framework.GameTestHelper h) {
+        var jails = new com.builderbot.brain.Jails();
+        if (jails.strict) { h.fail("strict jail should start off"); return; }
+        jails.strict = true;
+        var tag = jails.save(new net.minecraft.nbt.CompoundTag());
+        var back = com.builderbot.brain.Jails.load(tag);
+        if (!back.strict) { h.fail("strict jail rule was lost on save/load"); return; }
+        back.strict = false;
+        if (com.builderbot.brain.Jails.load(back.save(new net.minecraft.nbt.CompoundTag())).strict) { h.fail("turning strict off didn't stick"); return; }
+        h.succeed();
+    }
 }
