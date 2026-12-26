@@ -63,6 +63,19 @@ public class BuildTask extends Task {
     /** How to rebuild this job after a restart (which schematic/machine, where, which way). */
     private net.minecraft.nbt.CompoundTag source;
     public BuildTask withSource(net.minecraft.nbt.CompoundTag src) { this.source = src; return this; }
+    /** Decorations (item frames, paintings, armor stands) to put up once every block is in place. */
+    private java.util.List<com.builderbot.Schematics.EntitySpawn> decor = java.util.List.of();
+    private net.minecraft.world.level.block.Rotation decorRot = net.minecraft.world.level.block.Rotation.NONE;
+    private net.minecraft.world.level.block.Mirror decorMir = net.minecraft.world.level.block.Mirror.NONE;
+    public BuildTask withDecor(java.util.List<com.builderbot.Schematics.EntitySpawn> d, net.minecraft.world.level.block.Rotation r, net.minecraft.world.level.block.Mirror m) {
+        this.decor = d; this.decorRot = r; this.decorMir = m; return this;
+    }
+    private String placeDecor(BotBrain b) {
+        if (decor.isEmpty() || !(b.level() instanceof net.minecraft.server.level.ServerLevel sl)) return "";
+        int n = com.builderbot.Schematics.spawnEntities(sl, decor, decorRot, decorMir);
+        decor = java.util.List.of();
+        return n > 0 ? " Put up " + n + " item frames, paintings and armor stands." : "";
+    }
     @org.jetbrains.annotations.Nullable public net.minecraft.nbt.CompoundTag source() { return source; }
 
     public int placedCount() { return placed; }
@@ -304,7 +317,7 @@ public class BuildTask extends Task {
         if (idx >= order.size()) {
             String extra = skipped.isEmpty() ? "" : " Skipped: " + skipped.stream().map(BotBrain::name).collect(Collectors.joining(", ")) + ".";
             if (unreachable > 0) extra += " " + unreachable + " spots were out of reach.";
-            b.say("Finished building " + name + " (" + placed + " blocks placed)." + extra + verifyNote);
+            b.say("Finished building " + name + " (" + placed + " blocks placed)." + extra + verifyNote + placeDecor(b));
             return Status.DONE;
         }
         if (guard >= 1024) return Status.RUNNING;

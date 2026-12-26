@@ -119,5 +119,56 @@ public final class Schematics {
         return out;
     }
 
+    /** A decoration saved in a schematic (item frame, painting, armor stand), placed once the blocks are done. */
+    public record EntitySpawn(net.minecraft.world.phys.Vec3 pos, CompoundTag tag) {}
+
+    private static final java.util.Set<String> DECOR = java.util.Set.of("minecraft:item_frame", "minecraft:glow_item_frame", "minecraft:painting", "minecraft:armor_stand");
+
+    /** Decorations only, and always empty: frames without items, stands without armor (a schematic never hands out free items). */
+    public static List<EntitySpawn> loadEntities(Path file, BlockPos anchor, Rotation rotation, Mirror mirror) throws IOException {
+        CompoundTag tag;
+        try (InputStream in = Files.newInputStream(file)) { tag = NbtIo.readCompressed(in); }
+        List<EntitySpawn> out = new ArrayList<>();
+        ListTag ents = tag.getList("entities", Tag.TAG_COMPOUND);
+        StructurePlaceSettings settings = new StructurePlaceSettings().setRotation(rotation).setMirror(mirror);
+        for (int i = 0; i < ents.size(); i++) {
+            CompoundTag e = ents.getCompound(i);
+            CompoundTag nbt = e.getCompound("nbt").copy();
+            if (!DECOR.contains(nbt.getString("id"))) continue;
+            ListTag pos = e.getList("pos", Tag.TAG_DOUBLE);
+            if (pos.size() < 3) continue;
+            net.minecraft.world.phys.Vec3 local = new net.minecraft.world.phys.Vec3(pos.getDouble(0), pos.getDouble(1), pos.getDouble(2));
+            net.minecraft.world.phys.Vec3 world = StructureTemplate.transform(local, mirror, rotation, BlockPos.ZERO).add(anchor.getX(), anchor.getY(), anchor.getZ());
+            for (String k : new String[]{"Item", "ArmorItems", "HandItems", "UUID", "Passengers", "Leash", "Pos", "Motion"}) nbt.remove(k);
+            out.add(new EntitySpawn(world, nbt));
+        }
+        return out;
+    }
+
+    /** Puts the decorations in the world, turned the same way as the build. Returns how many went up. */
+    public static int spawnEntities(net.minecraft.server.level.ServerLevel level, List<EntitySpawn> list, Rotation rotation, Mirror mirror) {
+        int n = 0;
+        for (EntitySpawn s : list) {
+            CompoundTag t = s.tag().copy();
+            ListTag p = new ListTag();
+            p.add(net.minecraft.nbt.DoubleTag.valueOf(s.pos().x)); p.add(net.minecraft.nbt.DoubleTag.valueOf(s.pos().y)); p.add(net.minecraft.nbt.DoubleTag.valueOf(s.pos().z));
+            t.put("Pos", p);
+            BlockPos bp = BlockPos.containing(s.pos());
+            if (t.contains("TileX")) { t.putInt("TileX", bp.getX()); t.putInt("TileY", bp.getY()); t.putInt("TileZ", bp.getZ()); }
+            var made = net.minecraft.world.entity.EntityType.create(t, level);
+            if (made.isEmpty()) continue;
+            var ent = made.get();
+            float yaw = ent.rotate(rotation);
+            yaw += ent.mirror(mirror) - ent.getYRot();
+            ent.moveTo(s.pos().x, s.pos().y, s.pos().z, yaw, ent.getXRot());
+            if (ent instanceof net.minecraft.world.entity.decoration.HangingEntity h && !h.survives()) continue;   // nothing to hang on
+            // don't stack a second copy on top of one that's already there
+            boolean dupe = !level.getEntitiesOfClass(ent.getClass(), ent.getBoundingBox().inflate(0.05), o -> o.getType() == ent.getType()).isEmpty();
+            if (dupe) continue;
+            if (level.addFreshEntity(ent)) n++;
+        }
+        return n;
+    }
+
     private Schematics() {}
 }

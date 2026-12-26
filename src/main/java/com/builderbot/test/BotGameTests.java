@@ -831,4 +831,33 @@ public class BotGameTests {
         if (again.canSelfRelease(normalOne)) { h.fail("strict jail didn't stop a normal prisoner"); return; }
         h.succeed();
     }
+
+    /** Schematic decorations go up empty: an item frame hangs on its wall, an armor stand stands, and nothing is handed out. */
+    @GameTest(template = "arena", batch = "decor", timeoutTicks = 60)
+    public static void schematicDecorGoesUpEmpty(GameTestHelper h) {
+        var level = h.getLevel();
+        BlockPos wall = h.absolutePos(new BlockPos(5, 4, 5));
+        level.setBlockAndUpdate(wall, net.minecraft.world.level.block.Blocks.STONE.defaultBlockState());
+        var frameTag = new net.minecraft.nbt.CompoundTag();
+        frameTag.putString("id", "minecraft:item_frame"); frameTag.putByte("Facing", (byte) 3);
+        frameTag.putInt("TileX", 0); frameTag.putInt("TileY", 0); frameTag.putInt("TileZ", 0);
+        var item = new net.minecraft.nbt.CompoundTag(); item.putString("id", "minecraft:diamond"); item.putByte("Count", (byte) 1);
+        frameTag.put("Item", item);
+        var standTag = new net.minecraft.nbt.CompoundTag(); standTag.putString("id", "minecraft:armor_stand");
+        var spawns = new java.util.ArrayList<com.builderbot.Schematics.EntitySpawn>();
+        // the loader strips items the same way; mimic what loadEntities hands over
+        frameTag.remove("Item");
+        spawns.add(new com.builderbot.Schematics.EntitySpawn(new net.minecraft.world.phys.Vec3(wall.getX() + 0.5, wall.getY() + 0.5, wall.getZ() + 1.03125), frameTag));
+        BlockPos standAt = h.absolutePos(new BlockPos(8, 3, 8));
+        spawns.add(new com.builderbot.Schematics.EntitySpawn(new net.minecraft.world.phys.Vec3(standAt.getX() + 0.5, standAt.getY(), standAt.getZ() + 0.5), standTag));
+        int n = com.builderbot.Schematics.spawnEntities(level, spawns, net.minecraft.world.level.block.Rotation.NONE, net.minecraft.world.level.block.Mirror.NONE);
+        if (n != 2) { h.fail("expected 2 decorations, got " + n); return; }
+        var frames = level.getEntitiesOfClass(net.minecraft.world.entity.decoration.ItemFrame.class, new net.minecraft.world.phys.AABB(wall).inflate(2));
+        if (frames.size() != 1 || !frames.get(0).getItem().isEmpty()) { h.fail("item frame missing or not empty"); return; }
+        if (level.getEntitiesOfClass(net.minecraft.world.entity.decoration.ArmorStand.class, new net.minecraft.world.phys.AABB(standAt).inflate(2)).size() != 1) { h.fail("armor stand missing"); return; }
+        // placing again doesn't stack duplicates
+        int again = com.builderbot.Schematics.spawnEntities(level, spawns, net.minecraft.world.level.block.Rotation.NONE, net.minecraft.world.level.block.Mirror.NONE);
+        if (again != 0) { h.fail("decorations were duplicated"); return; }
+        h.succeed();
+    }
 }

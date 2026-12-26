@@ -2465,6 +2465,7 @@ public final class BotCommands {
         BotBrain brain = bot.botBrain();
         String name = file.getFileName().toString();
         BuildTask bt = new BuildTask(name, placements, brain).withSource(BotBrain.jobSource("file", file.toString(), anchor, rot, mir));
+        try { bt.withDecor(Schematics.loadEntities(file, anchor, rot, mir), rot, mir); } catch (Exception ignored) {}
         brain.start(bt, player);
         BlockPos min = placements.stream().map(BuildTask.Placement::pos).reduce(BotCommands::min).orElse(anchor);
         BlockPos max = placements.stream().map(BuildTask.Placement::pos).reduce(BotCommands::max).orElse(anchor);
