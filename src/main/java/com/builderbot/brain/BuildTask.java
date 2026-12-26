@@ -425,11 +425,12 @@ public class BuildTask extends Task {
     }
 
     /**
-     * Placed without using an item: top halves of doors and tall plants, bed heads, water sources
+     * Placed without using an item: top halves of doors and tall plants, bed heads, water sources and bubble columns (water elevators)
      * (water is renewable), and belt pieces after the first (one Belt Connector makes a whole belt).
      */
     private static boolean isFreeHalf(BlockState st) {
         if (st.is(net.minecraft.world.level.block.Blocks.WATER) || st.is(net.minecraft.world.level.block.Blocks.LAVA)
+                || st.is(net.minecraft.world.level.block.Blocks.BUBBLE_COLUMN)
                 || st.is(net.minecraft.world.level.block.Blocks.FIRE) || st.is(net.minecraft.world.level.block.Blocks.SOUL_FIRE)) return true;
         net.minecraft.resources.ResourceLocation id = net.minecraftforge.registries.ForgeRegistries.BLOCKS.getKey(st.getBlock());
         if (id != null && id.toString().equals("create:belt")) {
