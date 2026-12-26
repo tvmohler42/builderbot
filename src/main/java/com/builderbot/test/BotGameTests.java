@@ -864,8 +864,8 @@ public class BotGameTests {
     /** Mansion vault: the bookshelf door stays shut until the item in the frame is turned to its 8th position, then shuts again. */
     @GameTest(template = "vaultdoor", batch = "vaultdoor", timeoutTicks = 200)
     public static void vaultDoorOpensOnlyOnTheEighthTurn(GameTestHelper h) {
-        BlockPos frameAt = h.absolutePos(new BlockPos(11, 3, 8));
-        BlockPos doorLow = new BlockPos(8, 2, 6), doorHigh = new BlockPos(8, 3, 6);
+        BlockPos frameAt = h.absolutePos(new BlockPos(11, 4, 8));   // template y + 1
+        BlockPos doorLow = new BlockPos(8, 3, 6), doorHigh = new BlockPos(8, 4, 6);
         var level = h.getLevel();
         var frame = new net.minecraft.world.entity.decoration.ItemFrame(level, frameAt, net.minecraft.core.Direction.SOUTH);
         frame.setItem(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STICK), false);
@@ -899,7 +899,7 @@ public class BotGameTests {
     /** Mansion nightclub: the observer pair under a dance-floor lamp keeps it flashing on and off. */
     @GameTest(template = "lampclock", batch = "lampclock", timeoutTicks = 120)
     public static void danceFloorLampFlashes(GameTestHelper h) {
-        BlockPos lampAt = new BlockPos(2, 4, 2), upper = new BlockPos(2, 3, 2);
+        BlockPos lampAt = new BlockPos(2, 5, 2), upper = new BlockPos(2, 4, 2);
         var obs = h.getBlockState(upper);
         h.setBlock(upper, net.minecraft.world.level.block.Blocks.AIR);       // like a bot placing it: the change starts the clock
         h.setBlock(upper, obs);
