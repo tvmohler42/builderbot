@@ -124,7 +124,7 @@ Commands go to your linked bot (via the remote), or the nearest bot you're allow
 | `/bot learn <name> [radius]`, `/bot machines`, `/bot forget <name>` | Learned machines |
 | `/bot maintain [name]`, `/bot autocare <min>`, `/bot check` | Machine upkeep |
 | `/bot rebuild <name>`, `/bot copy <name> [rot]`, `/bot improve <name>`, `/bot undo <name>` | Rebuild / copy / improve / revert |
-| `/bot build <schematic> [rot]`, `/bot schematics` | Schematics |
+| `/bot build <schematic> [rot]`, `/bot build <schematic> at <x y z>`, `/bot schematics` | Schematics |
 | `/bot name <name>`, `/bot sethome`, `/bot home`, `/bot come`, `/bot status`, `/bot stop` | Basics |
 
 ## Farms
@@ -241,6 +241,7 @@ records each block, its direction and its settings (filters, deployer modes, cha
 and saves it as a schematic (`coal.nbt`) even if there never was one. Then look where you want another and say
 "build coal": it gathers and crafts everything and builds an exact copy with the same settings.
 `/bot build coal 90` rotates it.
+`/bot build <schematic> at <x y z>` puts the schematic's corner exactly on that block, unrotated. Use it for builds that come in several pieces stacked on the same corner.
 
 ### It knows where things are
 

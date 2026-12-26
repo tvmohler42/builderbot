@@ -78,7 +78,9 @@ public final class BotCommands {
                         .then(Commands.argument("schematic", StringArgumentType.string()).suggests(SCHEMATICS)
                                 .executes(c -> build(c, 0))
                                 .then(Commands.argument("rotation", IntegerArgumentType.integer(0, 270))
-                                        .executes(c -> build(c, IntegerArgumentType.getInteger(c, "rotation"))))))
+                                        .executes(c -> build(c, IntegerArgumentType.getInteger(c, "rotation"))))
+                                .then(Commands.literal("at").then(Commands.argument("pos", net.minecraft.commands.arguments.coordinates.BlockPosArgument.blockPos())
+                                        .executes(BotCommands::buildAt)))))
                 .then(Commands.literal("get")
                         .then(Commands.argument("item", ItemArgument.item(ctx))
                                 .executes(c -> fetch(c, 1, false))
@@ -2330,6 +2332,22 @@ public final class BotCommands {
             return 0;
         }
         return startBuild(bot, player, file, player.blockPosition(), rotation(degrees), Mirror.NONE) ? 1 : 0;
+    }
+
+    /** /bot build <schematic> at <x y z>: the schematic's corner goes exactly on that block, unrotated (for multi-piece builds). */
+    private static int buildAt(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        ServerPlayer player = c.getSource().getPlayerOrException();
+        BuilderBotEntity bot = nearestBot(c.getSource(), player);
+        if (bot == null) return 0;
+        String name = StringArgumentType.getString(c, "schematic");
+        BlockPos at = net.minecraft.commands.arguments.coordinates.BlockPosArgument.getBlockPos(c, "pos");
+        Path file = Schematics.resolve(name, player.getGameProfile().getName());
+        if (file == null) {
+            player.sendSystemMessage(Component.literal("[Builder Bot] I can't find a schematic called " + name + "."));
+            return 0;
+        }
+        bot.botBrain().setBoss(player.getUUID());
+        return startBuild(bot, player, file, at, Rotation.NONE, Mirror.NONE) ? 1 : 0;
     }
 
     /** Right-clicking the bot with a positioned Create schematic. */
