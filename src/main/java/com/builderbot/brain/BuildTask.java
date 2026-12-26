@@ -71,8 +71,8 @@ public class BuildTask extends Task {
         this.decor = d; this.decorRot = r; this.decorMir = m; return this;
     }
     private String placeDecor(BotBrain b) {
-        if (decor.isEmpty() || !(b.level() instanceof net.minecraft.server.level.ServerLevel sl)) return "";
-        int n = com.builderbot.Schematics.spawnEntities(sl, decor, decorRot, decorMir);
+        if (decor.isEmpty()) return "";
+        int n = com.builderbot.Schematics.spawnEntities(b.level(), decor, decorRot, decorMir);
         decor = java.util.List.of();
         return n > 0 ? " Put up " + n + " item frames, paintings and armor stands." : "";
     }
