@@ -860,4 +860,59 @@ public class BotGameTests {
         if (again != 0) { h.fail("decorations were duplicated"); return; }
         h.succeed();
     }
+
+    /** Mansion vault: the bookshelf door stays shut until the item in the frame is turned to its 8th position, then shuts again. */
+    @GameTest(template = "vaultdoor", batch = "vaultdoor", timeoutTicks = 200)
+    public static void vaultDoorOpensOnlyOnTheEighthTurn(GameTestHelper h) {
+        BlockPos frameAt = h.absolutePos(new BlockPos(11, 3, 8));
+        BlockPos doorLow = new BlockPos(8, 2, 6), doorHigh = new BlockPos(8, 3, 6);
+        var level = h.getLevel();
+        var frame = new net.minecraft.world.entity.decoration.ItemFrame(level, frameAt, net.minecraft.core.Direction.SOUTH);
+        frame.setItem(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STICK), false);
+        level.addFreshEntity(frame);
+        h.startSequence()
+            .thenIdle(20)
+            .thenExecute(() -> {
+                if (!h.getBlockState(doorLow).is(net.minecraft.world.level.block.Blocks.BOOKSHELF) || !h.getBlockState(doorHigh).is(net.minecraft.world.level.block.Blocks.BOOKSHELF))
+                    h.fail("door should start shut (lower=" + h.getBlockState(doorLow) + ")");
+                frame.setRotation(6);
+            })
+            .thenIdle(20)
+            .thenExecute(() -> {
+                if (!h.getBlockState(doorLow).is(net.minecraft.world.level.block.Blocks.BOOKSHELF)) h.fail("door opened on the 7th turn");
+                frame.setRotation(7);
+            })
+            .thenIdle(20)
+            .thenExecute(() -> {
+                if (!h.getBlockState(doorLow).isAir() || !h.getBlockState(doorHigh).isAir())
+                    h.fail("door didn't open on the 8th turn (lower=" + h.getBlockState(doorLow) + ", upper=" + h.getBlockState(doorHigh) + ")");
+                frame.setRotation(0);
+            })
+            .thenIdle(20)
+            .thenExecute(() -> {
+                if (!h.getBlockState(doorLow).is(net.minecraft.world.level.block.Blocks.BOOKSHELF) || !h.getBlockState(doorHigh).is(net.minecraft.world.level.block.Blocks.BOOKSHELF))
+                    h.fail("door didn't shut again (lower=" + h.getBlockState(doorLow) + ")");
+            })
+            .thenSucceed();
+    }
+
+    /** Mansion nightclub: the observer pair under a dance-floor lamp keeps it flashing on and off. */
+    @GameTest(template = "lampclock", batch = "lampclock", timeoutTicks = 120)
+    public static void danceFloorLampFlashes(GameTestHelper h) {
+        BlockPos lampAt = new BlockPos(2, 4, 2), upper = new BlockPos(2, 3, 2);
+        var obs = h.getBlockState(upper);
+        h.setBlock(upper, net.minecraft.world.level.block.Blocks.AIR);       // like a bot placing it: the change starts the clock
+        h.setBlock(upper, obs);
+        boolean[] seen = new boolean[2];
+        for (int t = 20; t < 100; t++) {
+            h.runAtTickTime(t, () -> {
+                var st = h.getBlockState(lampAt);
+                if (st.getValue(net.minecraft.world.level.block.RedstoneLampBlock.LIT)) seen[0] = true; else seen[1] = true;
+            });
+        }
+        h.runAtTickTime(105, () -> {
+            if (seen[0] && seen[1]) h.succeed();
+            else h.fail("lamp didn't flash (ever lit=" + seen[0] + ", ever dark=" + seen[1] + ")");
+        });
+    }
 }
