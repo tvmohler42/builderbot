@@ -896,23 +896,26 @@ public class BotGameTests {
             .thenSucceed();
     }
 
-    /** Mansion nightclub: the observer pair under a dance-floor lamp keeps it flashing on and off. */
-    @GameTest(template = "lampclock", batch = "lampclock", timeoutTicks = 120)
+    /** Mansion nightclub: the torch-and-repeater clock under the dance floor keeps every lamp flashing. */
+    @GameTest(template = "lampclock", batch = "lampclock", timeoutTicks = 260)
     public static void danceFloorLampFlashes(GameTestHelper h) {
-        BlockPos lampAt = new BlockPos(2, 5, 2), upper = new BlockPos(2, 4, 2);
-        var obs = h.getBlockState(upper);
-        h.setBlock(upper, net.minecraft.world.level.block.Blocks.AIR);       // like a bot placing it: the change starts the clock
-        h.setBlock(upper, obs);
-        boolean[] seen = new boolean[2];
-        for (int t = 20; t < 100; t++) {
+        BlockPos[] lamps = { new BlockPos(3, 6, 6), new BlockPos(4, 6, 6), new BlockPos(5, 6, 6) };
+        BlockPos torch = new BlockPos(2, 4, 9);
+        var st0 = h.getBlockState(torch);
+        h.setBlock(torch, net.minecraft.world.level.block.Blocks.AIR);       // like a bot placing it: the update starts the clock
+        h.setBlock(torch, st0);
+        int[][] seen = new int[lamps.length][2];
+        for (int t = 30; t < 240; t++) {
             h.runAtTickTime(t, () -> {
-                var st = h.getBlockState(lampAt);
-                if (st.getValue(net.minecraft.world.level.block.RedstoneLampBlock.LIT)) seen[0] = true; else seen[1] = true;
+                for (int i = 0; i < lamps.length; i++)
+                    seen[i][h.getBlockState(lamps[i]).getValue(net.minecraft.world.level.block.RedstoneLampBlock.LIT) ? 0 : 1]++;
             });
         }
-        h.runAtTickTime(105, () -> {
-            if (seen[0] && seen[1]) h.succeed();
-            else h.fail("lamp didn't flash (ever lit=" + seen[0] + ", ever dark=" + seen[1] + ")");
+        h.runAtTickTime(245, () -> {
+            for (int i = 0; i < lamps.length; i++)
+                if (seen[i][0] < 10 || seen[i][1] < 10)
+                    h.fail("lamp " + i + " didn't flash (ticks lit=" + seen[i][0] + ", dark=" + seen[i][1] + ")");
+            h.succeed();
         });
     }
 }
