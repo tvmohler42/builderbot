@@ -918,4 +918,34 @@ public class BotGameTests {
             h.succeed();
         });
     }
+
+    /** Mansion drawbridge: rises only when the outside frame is turned at least as far as the hidden reference frame. */
+    @GameTest(template = "drawbridge", batch = "drawbridge", timeoutTicks = 200)
+    public static void drawbridgeOpensOnlyWithTheSecretTurn(GameTestHelper h) {
+        var level = h.getLevel();
+        var outer = new net.minecraft.world.entity.decoration.ItemFrame(level, h.absolutePos(new BlockPos(10, 7, 4)), net.minecraft.core.Direction.EAST);
+        outer.setItem(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STICK), false);
+        level.addFreshEntity(outer);
+        var ref = new net.minecraft.world.entity.decoration.ItemFrame(level, h.absolutePos(new BlockPos(8, 7, 1)), net.minecraft.core.Direction.NORTH);
+        ref.setItem(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STICK), false);
+        level.addFreshEntity(ref);
+        ref.setRotation(7);
+        BlockPos[] up = new BlockPos[14], down = new BlockPos[14];
+        int i = 0;
+        for (int x = 8; x <= 14; x++) for (int z = 6; z <= 7; z++) { up[i] = new BlockPos(x, 5, z); down[i++] = new BlockPos(x, 4, z); }
+        java.util.function.Supplier<Integer> raised = () -> { int n = 0; for (BlockPos p : up) if (!h.getBlockState(p).isAir()) n++; return n; };
+        h.startSequence()
+            .thenIdle(10)
+            .thenExecute(() -> { if (raised.get() != 0) h.fail("bridge up before any turn"); outer.setRotation(6); })
+            .thenIdle(20)
+            .thenExecute(() -> { if (raised.get() != 0) h.fail("bridge rose on the 7th position"); outer.setRotation(7); })
+            .thenIdle(30)
+            .thenExecute(() -> { int n = raised.get(); if (n != 14) h.fail("bridge didn't rise on the 8th position (" + n + "/14 up)"); outer.setRotation(0); })
+            .thenIdle(30)
+            .thenExecute(() -> {
+                int n = raised.get(); if (n != 0) h.fail("bridge didn't drop again (" + n + " still up)");
+                for (BlockPos p : down) if (h.getBlockState(p).isAir()) h.fail("a bridge block got left behind at " + p);
+            })
+            .thenSucceed();
+    }
 }
